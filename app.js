@@ -554,13 +554,15 @@ function renderMore() {
 }
 
 // ------------------------------------------------------------
-// Inventar (Wohnungsbibliothek)
+// Inventar (Wohnungsbibliothek): Grundriss › Möbel (Frontansicht) › Fach/Schublade › Gegenstände
 // ------------------------------------------------------------
-const KINDS = { room: ['Raum', 'home'], furniture: ['Möbel', 'archive'], shelf: ['Fach', 'layers'], box: ['Kiste', 'box'] };
-const CHILD_KIND = { room: 'furniture', furniture: 'shelf', shelf: 'box', box: 'box' };
+const KINDS = { room: ['Raum', 'home'], furniture: ['Möbel', 'archive'], shelf: ['Fach', 'layers'], drawer: ['Schublade', 'archive'], box: ['Kiste', 'box'] };
+const STYLE_LABEL = { rod: 'Kleiderstange', top: 'Ablage oben', drawer: 'Schublade', shelf: 'Fach' };
+const CHILD_KIND = { room: 'furniture', furniture: 'shelf', shelf: 'box', drawer: 'box', box: 'box' };
 const ROOM_ICONS = [['bad', 'bath'], ['küche', 'kitchen'], ['schlaf', 'bed'], ['wohn', 'sofa'], ['flur', 'door'], ['arbeit', 'lamp'], ['ankleide', 'shirt']];
 const TINTS = ['violet', 'coral', 'mint', 'sky'];
 const placeIcon = (p) => (p.kind === 'room' ? (ROOM_ICONS.find(([k]) => p.name.toLowerCase().includes(k)) || [, 'home'])[1] : KINDS[p.kind]?.[1] || 'box');
+const kindLabel = (p) => STYLE_LABEL[p.plan?.style] && p.kind !== 'drawer' && p.plan?.style !== 'shelf' ? STYLE_LABEL[p.plan.style] : KINDS[p.kind]?.[0] || '';
 const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const stem = (w) => (w.length > 4 ? w.replace(/(en|er|n|e|s)$/, '') : w);
@@ -570,14 +572,15 @@ function inv() {
   const byId = Object.fromEntries(d.places.map((p) => [p.id, p]));
   const kids = {}, itemsOf = {};
   for (const p of d.places) (kids[p.parent_id || 'root'] ||= []).push(p);
-  for (const k in kids) kids[k].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'));
+  for (const k in kids) kids[k].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de', { numeric: true }));
   for (const i of d.items) (itemsOf[i.place_id] ||= []).push(i);
   for (const k in itemsOf) itemsOf[k].sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const path = (id) => { const out = []; let p = byId[id]; while (p && out.length < 12) { out.unshift(p); p = byId[p.parent_id]; } return out; };
   const memo = {};
   const count = (id) => (memo[id] ??= (itemsOf[id]?.length || 0) + (kids[id] || []).reduce((s, c) => s + count(c.id), 0));
   const label = (id) => path(id).map((p) => p.name).join(' › ');
-  return { byId, kids, itemsOf, path, count, label };
+  const furnitureOf = (id) => path(id).find((p) => p.kind === 'furniture');
+  return { byId, kids, itemsOf, path, count, label, furnitureOf };
 }
 
 function invSearch(q) {
@@ -602,41 +605,81 @@ function thumb(p, size = 'sm') {
 
 function renderInv(id) {
   if (id && !inv().byId[id]) id = null;
-  return id ? renderPlace(id) : renderInvHome();
+  if (!id) return renderInvHome();
+  const p = inv().byId[id];
+  return p.kind === 'furniture' ? renderFurniture(p) : renderPlace(id);
+}
+
+// ---------- Grundriss ----------
+function floorPlan(I, opts = {}) {
+  const rooms = (I.kids.root || []).filter((r) => r.plan?.rects);
+  if (!rooms.length) return '';
+  const all = rooms.flatMap((r) => r.plan.rects);
+  const pad = 24;
+  const x0 = Math.min(...all.map((r) => r[0])) - pad, y0 = Math.min(...all.map((r) => r[1])) - pad;
+  const x1 = Math.max(...all.map((r) => r[0] + r[2])) + pad, y1 = Math.max(...all.map((r) => r[1] + r[3])) + pad;
+  const hit = opts.hit || new Set();
+  let n = 0;
+  const roomSvg = rooms.map((r, k) => {
+    const t = TINTS[k % 4];
+    // Label in eine Ecke setzen, die nicht von Möbeln verdeckt ist
+    const furnRects = (I.kids[r.id] || []).filter((f) => f.plan?.rect).map((f) => f.plan.rect);
+    const lw = r.name.length * 25 + 20, lh = 56;
+    const free = (x, y) => !furnRects.some(([fx, fy, fw, fh]) => x < fx + fw && x + lw > fx && y < fy + fh && y + lh > fy);
+    let pos = null;
+    for (const q of [...r.plan.rects].sort((a, b) => b[2] * b[3] - a[2] * a[3])) {
+      for (const [x, y, anchor] of [[q[0] + q[2] - 24 - lw, q[1] + q[3] - 20 - lh, 'end'], [q[0] + 24, q[1] + 20, 'start'], [q[0] + q[2] - 24 - lw, q[1] + 20, 'end'], [q[0] + 24, q[1] + q[3] - 20 - lh, 'start']]) {
+        if (lw < q[2] - 40 && free(x, y)) { pos = [x, y, anchor]; break; }
+      }
+      if (pos) break;
+    }
+    const big = r.plan.rects[0];
+    const [lx, ly, anchor] = pos || [big[0] + 24, big[1] + 20, 'start'];
+    return `<a href="#inv/${r.id}" class="room tint-${t}">${r.plan.rects.map((q) => `<rect x="${q[0]}" y="${q[1]}" width="${q[2]}" height="${q[3]}" />`).join('')}
+      <text x="${anchor === 'end' ? lx + lw : lx}" y="${ly + 42}" text-anchor="${anchor}" class="rlabel">${esc(r.name)}</text></a>`;
+  }).join('');
+  const furn = rooms.flatMap((r) => (I.kids[r.id] || []).filter((f) => f.plan?.rect).map((f) => {
+    const [x, y, w, h] = f.plan.rect, c = I.count(f.id), vertical = h > w * 1.5;
+    const cx = x + w / 2, cy = y + h / 2, fs = Math.min(40, (vertical ? h : w) / Math.max(4, f.name.length * 0.62));
+    return `<a href="#inv/${f.id}" class="furn ${hit.has(f.id) ? 'hit' : ''}" style="--i:${n++}">
+      <rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${h - 12}" rx="16" />
+      <text x="${cx}" y="${cy}" font-size="${fs}" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ''} dominant-baseline="central" text-anchor="middle">${esc(f.name)}</text>
+      ${c ? `<g class="badge"><circle cx="${x + w - 26}" cy="${y + 26}" r="22" /><text x="${x + w - 26}" y="${y + 27}" dominant-baseline="central" text-anchor="middle">${c}</text></g>` : ''}
+    </a>`;
+  })).join('');
+  return `<svg class="plan" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" role="img" aria-label="Grundriss">
+    <g class="rooms">${roomSvg}</g><g class="furns">${furn}</g></svg>`;
 }
 
 function renderInvHome() {
   const I = inv(), rooms = I.kids.root || [];
+  const unplanned = rooms.filter((r) => !r.plan?.rects);
   app.innerHTML = `
     <div class="glow"></div>
     <h1>Inventar</h1>
     <div class="searchbar">${icon('search', 19)}<input id="iq" type="search" placeholder="Wo ist …? z. B. Lichterkette" autocomplete="off" value="${esc(S.invQ || '')}"></div>
     <div id="ires"></div>
-    <div id="ihome">
-      <p class="muted small" style="margin:14px 4px 0">${rooms.length} Räume · ${S.d.places.length - rooms.length} Schränke, Fächer & Kisten · ${S.d.items.length} Dinge</p>
-      <div class="tiles">${rooms.map((r, k) => `
-        <a class="card tile tint-${TINTS[k % 4]}" href="#inv/${r.id}">
-          ${r.photo_path ? `<span class="cover" data-photo="${esc(r.photo_path)}"></span>` : ''}
-          <span class="ico">${icon(placeIcon(r), 22)}</span>
-          <span class="grow"></span>
-          <b>${esc(r.name)}</b><span class="small muted">${pl((I.kids[r.id] || []).length, 'Ort', 'Orte')} · ${pl(I.count(r.id), 'Ding', 'Dinge')}</span>
-        </a>`).join('')}
-        <button class="card tile add" id="addroom">${icon('plus', 22)}<span>Raum</span></button>
-      </div>
-      ${S.d.items.length ? '' : `<div class="card hint-card"><b>${icon('sparkles', 16, 'inl')} So füllt ihr die Bibliothek</b>
-        <p class="small muted" style="margin:6px 0 0">Raum öffnen, Schränke und Kisten anlegen, je ein Foto machen. Die Fotos könnt ihr mir auch im Chat schicken, dann trage ich ein, was darin ist.</p></div>`}
-    </div>`;
-  const q = $('#iq'), res = $('#ires'), home = $('#ihome');
+    <div id="planbox">${floorPlan(I)}</div>
+    <p class="muted small" style="margin:8px 4px 0;text-align:center">Tippe auf einen Schrank · ${pl(S.d.items.length, 'Ding', 'Dinge')} erfasst</p>
+    <h2>Räume</h2>
+    <div class="card list">${rooms.map((r, k) => `
+      <a class="nav tint-${TINTS[k % 4]}" href="#inv/${r.id}"><span class="ico">${icon(placeIcon(r), 19)}</span>
+        <span class="grow"><div class="name">${esc(r.name)}</div><div class="meta">${pl((I.kids[r.id] || []).length, 'Möbel', 'Möbel')} · ${pl(I.count(r.id), 'Ding', 'Dinge')}</div></span>${icon('chev', 18, 'chev')}</a>`).join('')}</div>
+    <button class="secondary block" id="addroom">${icon('plus', 17)} Raum hinzufügen</button>
+    ${unplanned.length ? `<p class="muted small" style="margin:8px 4px">${unplanned.map((r) => esc(r.name)).join(', ')} ${unplanned.length === 1 ? 'ist' : 'sind'} noch nicht im Grundriss eingezeichnet.</p>` : ''}`;
+  const q = $('#iq'), res = $('#ires'), box = $('#planbox');
   const show = () => {
     S.invQ = q.value;
     const hits = invSearch(q.value);
-    home.hidden = !!q.value.trim();
-    res.innerHTML = !q.value.trim() ? '' : hits.length ? `<div class="card list" style="margin-top:12px">${hits.map((h) => h.it ? `
-      <a class="nav" href="#inv/${h.it.place_id}"><span class="ico">${icon('tag', 17)}</span>
-        <span class="grow"><div class="name">${esc(h.it.name)}</div><div class="meta">${esc(inv().label(h.it.place_id))}</div></span>${icon('chev', 18, 'chev')}</a>` : `
+    const hitFurn = new Set(hits.map((h) => I.furnitureOf(h.it ? h.it.place_id : h.p.id)?.id).filter(Boolean));
+    box.innerHTML = floorPlan(I, { hit: hitFurn });
+    box.classList.toggle('searching', !!q.value.trim());
+    res.innerHTML = !q.value.trim() ? '' : hits.length ? `<div class="card list" style="margin-top:12px">${hits.slice(0, 8).map((h) => h.it ? `
+      <a class="nav" href="#inv/${h.it.place_id}"><span class="ico-s">${icon('tag', 15)}</span>
+        <span class="grow"><div class="name">${esc(h.it.name)}</div><div class="meta">${esc(I.label(h.it.place_id))}</div></span>${icon('chev', 18, 'chev')}</a>` : `
       <a class="nav" href="#inv/${h.p.id}">${thumb(h.p)}
-        <span class="grow"><div class="name">${esc(h.p.name)}</div><div class="meta">${esc(KINDS[h.p.kind][0])}${h.p.parent_id ? ' in ' + esc(inv().label(h.p.parent_id)) : ''}</div></span>${icon('chev', 18, 'chev')}</a>`).join('')}</div>`
-      : `<div class="empty">${icon('search', 30)}<p>Nichts gefunden für „${esc(q.value)}“.</p></div>`;
+        <span class="grow"><div class="name">${esc(h.p.name)}</div><div class="meta">${esc(kindLabel(h.p))}${h.p.parent_id ? ' · ' + esc(I.label(h.p.parent_id)) : ''}</div></span>${icon('chev', 18, 'chev')}</a>`).join('')}</div>`
+      : `<div class="empty" style="padding:24px 0 4px">${icon('search', 26)}<p>Nichts gefunden für „${esc(q.value)}“.</p></div>`;
     loadPhotos();
   };
   q.oninput = show;
@@ -644,44 +687,148 @@ function renderInvHome() {
   $('#addroom').onclick = () => editPlace(null, null);
 }
 
+// ---------- Möbel: Frontansicht ----------
+function renderFurniture(p) {
+  const I = inv(), room = I.byId[p.parent_id], kids = I.kids[p.id] || [];
+  const front = p.plan?.front, inGrid = front ? kids.filter((c) => c.plan?.cell) : [];
+  const rest = kids.filter((c) => !inGrid.includes(c));
+  const items = I.itemsOf[p.id] || [];
+  const cell = (c) => {
+    const [col, row, cs, rs] = c.plan.cell, n = I.count(c.id), style = c.plan.style || (c.kind === 'drawer' ? 'drawer' : 'shelf');
+    const preview = (I.itemsOf[c.id] || []).slice(0, 3).map((i) => esc(i.name)).join(', ');
+    return `<a class="cell ${style} ${n ? 'filled' : ''}" href="#inv/${c.id}" style="animation-delay:${(row * 3 + col) * 35}ms;grid-column:${col + 1}/span ${cs};grid-row:${row + 1}/span ${rs}">
+      ${style === 'rod' ? '<i class="rod"></i>' : ''}${style === 'drawer' ? '<i class="handle"></i>' : ''}
+      <span class="cname">${esc(c.name)}</span>
+      ${preview ? `<span class="cprev">${preview}${n > 3 ? ' …' : ''}</span>` : ''}
+      ${n ? `<span class="cbadge">${n}</span>` : ''}</a>`;
+  };
+  app.innerHTML = `
+    <div class="glow"></div>
+    <a class="backlink" href="#inv/${room?.id || ''}">${icon('back', 18)} ${esc(room?.name || 'Inventar')}</a>
+    <div class="row spread" style="align-items:flex-start"><h1>${esc(p.name)}</h1><button class="x" id="editp" aria-label="Bearbeiten">${icon('pencil', 19)}</button></div>
+    <p class="muted small" style="margin:0 2px">${esc(room?.name || '')} · ${pl(kids.length, 'Fach', 'Fächer')} · ${pl(I.count(p.id), 'Ding', 'Dinge')}${p.note ? ' · ' + esc(p.note) : ''}</p>
+    ${front ? `<div class="front" style="grid-template-columns:repeat(${front.cols},1fr);grid-template-rows:repeat(${front.rows},minmax(${front.rows > 8 ? 34 : 46}px,auto))">${inGrid.map(cell).join('')}</div>
+      <p class="muted small" style="text-align:center;margin:8px 0 0">Tippe auf ein Fach oder eine Schublade</p>` : ''}
+    ${rest.length || !front ? `<h2>${front ? 'Außerdem' : 'Darin'}</h2>${rest.length ? `<div class="card list">${rest.map((c) => `
+      <a class="nav" href="#inv/${c.id}">${thumb(c)}<span class="grow"><div class="name">${esc(c.name)}</div><div class="meta">${esc(kindLabel(c))} · ${pl(I.count(c.id), 'Ding', 'Dinge')}</div></span>${icon('chev', 18, 'chev')}</a>`).join('')}</div>` : ''}` : ''}
+    <button class="secondary block" id="addchild" style="margin-top:12px">${icon('plus', 17)} Fach / Schublade hinzufügen</button>
+    ${photoBlock(p)}
+    ${captureBlock(p, items)}`;
+  $('#editp').onclick = () => editPlace(p, p.parent_id);
+  $('#addchild').onclick = () => editPlace(null, p.id, 'shelf');
+  bindPhoto(p); bindCapture(p);
+}
+
+// ---------- Raum / Fach / Schublade / Kiste ----------
 function renderPlace(id) {
   const I = inv(), p = I.byId[id], path = I.path(id), parent = I.byId[p.parent_id];
   const kids = I.kids[id] || [], items = I.itemsOf[id] || [];
   const childKind = CHILD_KIND[p.kind];
+  const roomPlan = p.kind === 'room' && p.plan?.rects ? roomMini(I, p) : '';
   app.innerHTML = `
     <div class="glow"></div>
-    <a class="backlink" href="${parent ? '#inv/' + parent.id : '#inv'}">${icon('back', 18)} ${esc(parent ? parent.name : 'Inventar')}</a>
+    <a class="backlink" href="${parent ? '#inv/' + parent.id : '#inv'}">${icon('back', 18)} ${esc(parent ? parent.name : 'Grundriss')}</a>
     ${path.length > 2 ? `<div class="crumbs">${path.slice(0, -1).map((x) => `<a href="#inv/${x.id}">${esc(x.name)}</a>`).join(' › ')}</div>` : ''}
     <div class="row spread" style="align-items:flex-start"><h1>${esc(p.name)}</h1><button class="x" id="editp" aria-label="Bearbeiten">${icon('pencil', 19)}</button></div>
-    <p class="muted small" style="margin:0 2px">${esc(KINDS[p.kind][0])} · ${pl(I.count(id), 'Ding', 'Dinge')}${p.note ? ' · ' + esc(p.note) : ''}</p>
-    ${p.photo_path ? `<div class="photo" data-photo="${esc(p.photo_path)}"><button class="secondary photo-btn" id="photo">${icon('camera', 16)} Neues Foto</button></div>`
-      : `<button class="card photo-add" id="photo">${icon('camera', 22)}<span>Foto hinzufügen</span></button>`}
-    <input type="file" id="file" accept="image/*" hidden>
-    <h2>Darin <span class="muted" style="font-weight:500">${kids.length || ''}</span></h2>
-    ${kids.length ? `<div class="card list">${kids.map((c) => `
+    <p class="muted small" style="margin:0 2px">${esc(kindLabel(p))} · ${pl(I.count(id), 'Ding', 'Dinge')}${p.note ? ' · ' + esc(p.note) : ''}</p>
+    ${roomPlan}
+    ${p.kind === 'room' ? '' : captureBlock(p, items)}
+    ${kids.length ? `<h2>${p.kind === 'room' ? 'Möbel' : 'Darin'}</h2><div class="card list">${kids.map((c) => `
       <a class="nav" href="#inv/${c.id}">${thumb(c)}
-        <span class="grow"><div class="name">${esc(c.name)}</div><div class="meta">${esc(KINDS[c.kind][0])} · ${pl(I.count(c.id), 'Ding', 'Dinge')}</div></span>${icon('chev', 18, 'chev')}</a>`).join('')}</div>` : ''}
-    <button class="secondary block" id="addchild">${icon('plus', 17)} ${esc(KINDS[childKind][0])} hinzufügen</button>
-    <h2>Gegenstände <span class="muted" style="font-weight:500">${items.length || ''}</span></h2>
-    <form id="additem" class="addbar"><input id="iname" placeholder="Lichterketten, Geschenkpapier, …" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
+        <span class="grow"><div class="name">${esc(c.name)}</div><div class="meta">${esc(kindLabel(c))} · ${pl(I.count(c.id), 'Ding', 'Dinge')}</div></span>${icon('chev', 18, 'chev')}</a>`).join('')}</div>` : ''}
+    <button class="secondary block" id="addchild" style="margin-top:12px">${icon('plus', 17)} ${esc(KINDS[childKind][0])} hinzufügen</button>
+    ${photoBlock(p)}
+    ${p.kind === 'room' ? captureBlock(p, items) : ''}`;
+  $('#editp').onclick = () => editPlace(p, p.parent_id);
+  $('#addchild').onclick = () => editPlace(null, id, childKind);
+  bindPhoto(p); bindCapture(p);
+}
+
+// Ausschnitt des Grundrisses für einen Raum
+function roomMini(I, r) {
+  const rs = r.plan.rects, pad = 20;
+  const x0 = Math.min(...rs.map((q) => q[0])) - pad, y0 = Math.min(...rs.map((q) => q[1])) - pad;
+  const x1 = Math.max(...rs.map((q) => q[0] + q[2])) + pad, y1 = Math.max(...rs.map((q) => q[1] + q[3])) + pad;
+  const k = (I.kids.root || []).indexOf(r);
+  const furn = (I.kids[r.id] || []).filter((f) => f.plan?.rect).map((f, n) => {
+    const [x, y, w, h] = f.plan.rect, vertical = h > w * 1.5, cx = x + w / 2, cy = y + h / 2;
+    const fs = Math.min(40, (vertical ? h : w) / Math.max(4, f.name.length * 0.62));
+    return `<a href="#inv/${f.id}" class="furn" style="--i:${n}"><rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${h - 12}" rx="16" />
+      <text x="${cx}" y="${cy}" font-size="${fs}" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ''} dominant-baseline="central" text-anchor="middle">${esc(f.name)}</text></a>`;
+  }).join('');
+  return `<svg class="plan mini" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" style="max-height:${Math.min(420, (y1 - y0) / (x1 - x0) * 360)}px">
+    <g class="rooms"><g class="room tint-${TINTS[k % 4]}">${rs.map((q) => `<rect x="${q[0]}" y="${q[1]}" width="${q[2]}" height="${q[3]}" />`).join('')}</g></g><g class="furns">${furn}</g></svg>`;
+}
+
+// ---------- Foto ----------
+function photoBlock(p) {
+  return `${p.photo_path ? `<div class="photo" data-photo="${esc(p.photo_path)}"><button class="secondary photo-btn" id="photo">${icon('camera', 16)} Neues Foto</button></div>`
+    : `<button class="card photo-add" id="photo">${icon('camera', 22)}<span>Foto von ${esc(p.name)}</span></button>`}
+    <input type="file" id="file" accept="image/*" hidden>`;
+}
+function bindPhoto(p) {
+  $('#photo').onclick = () => $('#file').click();
+  $('#file').onchange = (e) => e.target.files[0] && uploadPlacePhoto(p, e.target.files[0]);
+}
+
+// ---------- Schnell erfassen: tippen oder sprechen ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NUMS = { ein: 1, eine: 1, einen: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, paar: 'ein paar', viele: 'viele' };
+function parseThings(text) {
+  return text.split(/\s*(?:,|;|\n|\.\s| und | sowie | plus | außerdem )\s*/i).map((s) => s.trim().replace(/\.$/, '')).filter(Boolean).map((s) => {
+    let note = null, m;
+    if ((m = s.match(/^(\d+)\s*x?\s+(.+)$/i))) { note = m[1] + '×'; s = m[2]; }
+    else if ((m = s.match(/^(ein|eine|einen|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|ein paar|paar|viele)\s+(.+)$/i))) {
+      const n = NUMS[m[1].toLowerCase().replace('ein paar', 'paar')]; if (n !== 1) note = typeof n === 'number' ? n + '×' : n; s = m[2];
+    }
+    s = s.replace(/^(die|der|das|den|mein|meine|unsere?|noch)\s+/i, '');
+    return { name: s.charAt(0).toUpperCase() + s.slice(1), note };
+  });
+}
+function captureBlock(p, items) {
+  return `
+    <h2>Was liegt hier? <span class="muted" style="font-weight:500">${items.length || ''}</span></h2>
+    <form id="capture" class="capture">
+      <textarea id="iname" rows="2" placeholder="Tippen oder sprechen: „Lichterketten, zwei Kerzen und Geschenkpapier“"></textarea>
+      <div class="row">
+        ${SR ? `<button type="button" class="secondary mic" id="mic">${icon('mic', 18)} Sprechen</button>` : `<span class="muted small grow">Tipp: Diktier-Mikro der Tastatur nutzen</span>`}
+        <span class="grow"></span><button class="icon" aria-label="Eintragen">${icon('plus', 22)}</button>
+      </div>
+      <div id="preview" class="chips"></div>
+    </form>
     ${items.length ? `<div class="card list" style="margin-top:12px">${items.map((i) => `
       <div class="task item" data-id="${i.id}"><span class="ico-s">${icon('tag', 15)}</span>
         <div class="grow"><div class="t">${esc(i.name)}</div>${i.note || i.tags?.length ? `<div class="meta">${esc([i.note, ...(i.tags || [])].filter(Boolean).join(' · '))}</div>` : ''}</div>
-        ${icon('chev', 16, 'chev')}</div>`).join('')}</div>` : `<p class="muted small" style="margin:10px 4px">Noch nichts eingetragen.</p>`}`;
-  $('#editp').onclick = () => editPlace(p, p.parent_id);
-  $('#addchild').onclick = () => editPlace(null, id, childKind);
-  $('#photo').onclick = () => $('#file').click();
-  $('#file').onchange = (e) => e.target.files[0] && uploadPlacePhoto(p, e.target.files[0]);
-  $('#additem').onsubmit = (e) => {
+        ${icon('chev', 16, 'chev')}</div>`).join('')}</div>` : ''}`;
+}
+function bindCapture(p) {
+  const f = $('#capture'); if (!f) return;
+  const ta = $('#iname'), prev = $('#preview');
+  const update = () => { prev.innerHTML = parseThings(ta.value).map((t) => `<span class="chip">${esc(t.name)}${t.note ? ` <span class="muted">${esc(t.note)}</span>` : ''}</span>`).join(''); };
+  ta.oninput = update;
+  ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } };
+  f.onsubmit = (e) => {
     e.preventDefault();
-    const names = $('#iname').value.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean);
-    if (!names.length) return;
+    const things = parseThings(ta.value); if (!things.length) return;
     guard(async () => {
-      await api.insert('inv_items', names.map((n) => ({ place_id: id, name: n.charAt(0).toUpperCase() + n.slice(1) })));
-      await refresh(); rerender(); $('#iname').focus();
-      toast(names.length === 1 ? `${names[0]} eingetragen` : `${names.length} Dinge eingetragen`);
+      await api.insert('inv_items', things.map((t) => ({ place_id: p.id, name: t.name, note: t.note })));
+      await refresh(); rerender();
+      toast(things.length === 1 ? `${things[0].name} eingetragen` : `${things.length} Dinge eingetragen`);
     });
   };
+  const mic = $('#mic');
+  if (mic) {
+    let rec = null;
+    mic.onclick = () => {
+      if (rec) { rec.stop(); return; }
+      rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = true;
+      const base = ta.value ? ta.value.replace(/\s*$/, ', ') : '';
+      rec.onresult = (e) => { ta.value = base + [...e.results].map((r) => r[0].transcript).join(' '); update(); };
+      rec.onerror = (e) => { toast(e.error === 'not-allowed' ? 'Mikrofon nicht erlaubt – nutze das Diktier-Mikro der Tastatur' : 'Spracherkennung: ' + e.error); };
+      rec.onend = () => { rec = null; mic.classList.remove('rec'); mic.innerHTML = `${icon('mic', 18)} Sprechen`; };
+      rec.start(); mic.classList.add('rec'); mic.innerHTML = `${icon('mic', 18)} Fertig`;
+    };
+  }
   for (const row of app.querySelectorAll('.task.item')) row.onclick = () => editItem(S.d.items.find((i) => i.id === row.dataset.id));
 }
 
