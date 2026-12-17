@@ -29,26 +29,34 @@ function supabaseApi() {
 
     async loadAll() {
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const [members, shop, staples, catalog, todos] = await Promise.all([
+      const [members, shop, staples, catalog, todos, places, items] = await Promise.all([
         sb.from('members').select('*').order('created_at').then(must),
         // offene + in den letzten 30 Tagen abgehakte Artikel
         sb.from('shop_items').select('*').or(`checked.eq.false,checked_at.gte.${since}`).order('created_at').then(must),
         sb.from('shop_staples').select('*').order('sort').order('created_at').then(must),
         sb.from('shop_catalog').select('*').order('use_count', { ascending: false }).limit(500).then(must),
         sb.from('todos').select('*').or(`done.eq.false,done_at.gte.${since}`).order('created_at').then(must),
+        sb.from('inv_places').select('*').order('sort').range(0, 4999).then(must),
+        sb.from('inv_items').select('*').range(0, 9999).then(must),
       ]);
-      return { me, members, shop, staples, catalog, todos };
+      return { me, members, shop, staples, catalog, todos, places, items };
     },
 
     insert: async (table, rows) => must(await sb.from(table).insert(rows).select()),
     update: async (table, id, patch) => must(await sb.from(table).update(patch).eq('id', id).select().single()),
     remove: async (table, ids) => must(await sb.from(table).delete().in('id', [].concat(ids))),
     async updateMe(patch) { must(await sb.from('members').update(patch).eq('id', me)); },
+    async uploadPhoto(path, blob) { must(await sb.storage.from('inventar').upload(path, blob, { contentType: 'image/jpeg', upsert: true })); return path; },
+    async removePhoto(path) { must(await sb.storage.from('inventar').remove([path])); },
+    async photoUrls(paths) {
+      const data = must(await sb.storage.from('inventar').createSignedUrls(paths, 60 * 60 * 12));
+      return Object.fromEntries(data.filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+    },
 
     // Live-Sync: bei jeder Änderung von Lilly/dir → onChange(table)
     subscribe(onChange) {
       const ch = sb.channel('hub');
-      for (const t of ['shop_items', 'shop_staples', 'todos']) {
+      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange(t));
       }
       ch.subscribe();
@@ -85,10 +93,23 @@ function demoApi() {
       { title: 'Sommerurlaub planen', category: 'Reisen', assignee: null, due_date: null },
       { title: 'Ummeldung Bürgeramt', category: 'Erledigungen', assignee: ME, due_date: today(9) },
     ].map((t) => ({ id: uuid(), note: null, due_time: null, done: false, created_by: ME, created_at: new Date().toISOString(), ...t })),
+    ...demoInv(),
   });
+  function demoInv() {
+    const places = [], items = [];
+    const P = (name, kind, parent_id = null, note = null) => { const p = { id: uuid(), name, kind, parent_id, note, photo_path: null, sort: places.length }; places.push(p); return p.id; };
+    const I = (place_id, names) => names.forEach((name) => items.push({ id: uuid(), place_id, name, note: null, tags: [] }));
+    const flur = P('Flur', 'room'), wohn = P('Wohnzimmer', 'room'), schlaf = P('Schlafzimmer', 'room'); P('Küche', 'room'); P('Bad', 'room');
+    const schrank = P('Hochschrank', 'furniture', flur), oben = P('Oberstes Fach', 'shelf', schrank);
+    I(P('Kiste Weihnachten', 'box', oben, 'rote Kiste'), ['Lichterketten', 'Christbaumkugeln', 'Adventskranz-Kerzen', 'Geschenkpapier']);
+    I(P('Werkzeugkiste', 'box', schrank), ['Akkuschrauber', 'Bohrer-Set', 'Wasserwaage', 'Dübel']);
+    I(P('Sideboard', 'furniture', wohn), ['Brettspiele', 'Ersatzbatterien', 'HDMI-Kabel']);
+    I(P('Unterm Bett', 'furniture', schlaf), ['Sommerkleidung', 'Koffer klein']);
+    return { places, items };
+  }
   let db;
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
-  const tbl = (t) => ({ shop_items: 'shop', shop_staples: 'staples', shop_catalog: 'catalog', todos: 'todos' })[t];
+  const tbl = (t) => ({ shop_items: 'shop', shop_staples: 'staples', shop_catalog: 'catalog', todos: 'todos', inv_places: 'places', inv_items: 'items' })[t];
   const learn = (r) => {
     const key = r.name.trim().toLowerCase();
     const c = db.catalog.find((x) => x.key === key);
@@ -99,6 +120,7 @@ function demoApi() {
     async init() {
       try { db = JSON.parse(localStorage.getItem(KEY)); } catch {}
       if (!db) { db = fresh(); db.shop.forEach(learn); save(); }
+      if (!db.places) Object.assign(db, { places: [], items: [] });
       return ME;
     },
     async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
@@ -117,6 +139,9 @@ function demoApi() {
     },
     async remove(table, ids) { ids = [].concat(ids); db[tbl(table)] = db[tbl(table)].filter((x) => !ids.includes(x.id)); save(); },
     async updateMe(patch) { Object.assign(db.members[0], patch); save(); },
+    async uploadPhoto(path, blob) { return await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }); },
+    async removePhoto() {},
+    async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
     subscribe() {},
   };
 }
