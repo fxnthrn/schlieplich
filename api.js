@@ -50,6 +50,7 @@ function supabaseApi() {
       ]);
       const sessionTasks = recent.map(({ session_id, task_id }) => ({ session_id, task_id }));
       const since60 = new Date(Date.now() - 60 * 864e5);
+      const life = await sb.from('life_plan').select('st, results').eq('id', 1).maybeSingle().then((r) => r.data).catch(() => null);
       const [pitems, plists] = await Promise.all([
         all(() => sb.from('planner_items').select('*').or(`done.eq.false,done_at.gte.${since60.toISOString()},list_id.not.is.null`).order('sort')),
         sb.from('planner_lists').select('*').order('sort').then(must),
@@ -64,7 +65,7 @@ function supabaseApi() {
         sb.from('inv_places').select('*').order('sort').range(0, 4999).then(must),
         sb.from('inv_items').select('*').range(0, 9999).then(must),
       ]);
-      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans, pitems, plists };
+      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans, pitems, plists, life };
     },
 
     insert: async (table, rows) => must(await sb.from(table).insert(rows).select()),
