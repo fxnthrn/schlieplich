@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION = '13';
+const VERSION = '14';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -16,7 +16,24 @@ const THEMES = [
   ['sonne', 'Sonne', ['#eb9a3c', '#f37e6b', '#79c495']],
   ['rose', 'Rosé', ['#e57fa3', '#f4a988', '#8cc7c0']],
 ];
-const applyTheme = (t) => { document.documentElement.dataset.theme = t || 'standard'; try { localStorage.setItem('theme', t || 'standard'); } catch {} };
+// Farbwelten: [Schlüssel, Name, [Grund, Karte, Akzent]]
+const WORLDS = [
+  ['wolke', 'Lavendelwolke', ['#ebe6ff', '#f8f6ff', '#7b61ff']],
+  ['sorbet', 'Pfirsichsorbet', ['#ffe4d8', '#fff5ef', '#e9785a']],
+  ['garten', 'Minzgarten', ['#daf2e6', '#f2fbf6', '#2f9e75']],
+  ['ozean', 'Ozean', ['#d9e9fb', '#f3f8ff', '#3b7fe0']],
+  ['zitrone', 'Zitronenbaiser', ['#fbf1c7', '#fffbea', '#d29a00']],
+  ['beere', 'Beerentraum', ['#f8dbe7', '#fff2f7', '#d64f86']],
+];
+const applyTheme = (t) => {
+  document.documentElement.dataset.theme = t || 'standard';
+  try { localStorage.setItem('theme', t || 'standard'); } catch {}
+  // Statusleiste am iPhone an den Hintergrund anpassen
+  requestAnimationFrame(() => {
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', bg));
+  });
+};
 try { applyTheme(localStorage.getItem('theme')); } catch {}
 const tabs = document.getElementById('tabs');
 const S = { d: null, todoFilter: 'all', todoCat: null };
@@ -588,8 +605,12 @@ function renderMore() {
     </div>
     <h2>Farbschema</h2>
     <p class="muted small" style="margin:-4px 4px 10px">Gilt für dich auf allen Geräten. Hell und dunkel richten sich nach dem iPhone.</p>
+    <h3 style="margin-top:4px">Weiß & Schwarz mit Farbakzenten</h3>
     <div class="themes">${THEMES.map(([k, n, cs]) => `<button type="button" class="theme ${(d.meM.theme || 'standard') === k ? 'sel' : ''}" data-theme="${k}">
       <span class="tsw">${cs.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
+    <h3>Farbwelten · ganz in Farbe</h3>
+    <div class="themes">${WORLDS.map(([k, n, [bg, card, acc]]) => `<button type="button" class="theme world ${(d.meM.theme || 'standard') === k ? 'sel' : ''}" data-theme="${k}" style="background:${bg};color:#222">
+      <span class="wprev" style="background:${card}"><i style="background:${acc}"></i><em style="background:${acc}55"></em></span><b>${n}</b></button>`).join('')}</div>
     <h2>Benachrichtigungen</h2>
     <p class="muted small" style="margin:-4px 4px 10px">Sonntags um 18 Uhr: Wann putzt du diese Woche? An geplanten Tagen um 9 Uhr eine Erinnerung.</p>
     <div id="pushbox"></div>

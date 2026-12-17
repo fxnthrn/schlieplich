@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="../icons/icon-180.png">
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="preload" href="../fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'standard'}catch(e){}</script>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mute:light-dark(#5b6370,#9aa3b0);--rule:light-dark(#e4e7ec,#252b35);--soft:light-dark(#f5f6f8,#161a21);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a;--violet:#8a3ffc;--teal:#00a3c4;--grey:light-dark(#b8bec8,#4a5260)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -54,7 +55,10 @@ label textarea{min-height:64px;padding:8px 10px;font:inherit;font-size:16px;colo
 #app>*{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
 .open li .st{display:inline-block;font-size:12px;font-weight:650;border-radius:99px;padding:1px 8px;margin-left:6px;background:var(--soft);color:var(--mute)}
 .open li .st.ok{background:color-mix(in srgb,var(--green) 15%,transparent);color:var(--green)}
+/* Farbschemata aus Schlieplich übernehmen */
+:root[data-theme]:not([data-theme="standard"]){--ink:var(--text,light-dark(#0b0b0c,#f6f6f7));--mute:var(--muted,light-dark(#73737c,#8d8d96));--rule:var(--line,light-dark(#e6e6e9,#232327));--soft:var(--surface,light-dark(#f4f4f5,#141416));--blue:var(--violet)}
 </style>
+<link rel="stylesheet" href="../themes.css">
 </head>
 <body>
 
