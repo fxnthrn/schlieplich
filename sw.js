@@ -1,5 +1,5 @@
 // Service Worker: Offline-Grundgerüst + Push-Benachrichtigungen
-const CACHE = 'schlieplich-v15';
+const CACHE = 'schlieplich-v16';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'config.js', 'manifest.webmanifest', 'icons.js', 'seed.js', 'themes.css', 'fonts/inter.woff2', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

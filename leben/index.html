@@ -78,14 +78,91 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
 .sync.bad{background:var(--red);color:#fff}
 #loading{padding:60px 16px;text-align:center;font-size:18px}
 </style>
-<div class="sync" id="syncbar"><div class="wrap"><a class="back" href="../#home">‹ Schlieplich</a><b>Lebensplanung</b><span id="sync">Lädt …</span><button id="reload" type="button">Neu laden</button></div></div>
+<div class="sync" id="syncbar"><div class="wrap"><a class="back" href="../#home">‹ Schlieplich</a><b>Lebensplanung</b><button id="reload" type="button">Neu laden</button><span id="sync">Lädt …</span></div>
+<nav class="ltabs wrap" id="ltabs" aria-label="Ebenen"><button data-tab-go="todo">To-Dos</button><button data-tab-go="over">Übersicht</button><button data-tab-go="zeit">Zeitstrahl</button><button data-tab-go="grund" aria-label="Grundlagen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Grundlagen</button></nav></div>
 <div id="loading">Daten werden geladen …</div>
 <div id="app" hidden>
-<header class="wrap">
+<header class="wrap" data-tab="over">
  <h1>Happy Claude = Happy Mode</h1>
  <p id="lead">Der kritische Pfad: Bewerbung und Wohnungssuche müssen jetzt starten, damit der Umzug vor Lillys erster Station in Hamburg steht.</p>
  <div class="key" id="key"></div>
 </header>
+<style>
+.sync .wrap{column-gap:12px}
+.sync #reload{margin-left:auto;min-height:32px;padding:4px 12px;font-size:13px}
+.sync #sync{flex:1 1 100%;order:9;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:-6px}
+.ltabs{display:flex;gap:4px;padding-bottom:8px;overflow-x:auto;scrollbar-width:none}
+.ltabs::-webkit-scrollbar{display:none}
+.ltabs button{flex:1 0 auto;border:0!important;background:var(--soft)!important;color:var(--mute)!important;border-radius:999px!important;min-height:38px;padding:6px 12px;font-weight:650;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.ltabs button[aria-pressed=true]{background:var(--ink)!important;color:var(--bg)!important}
+.ltabs svg{width:15px;height:15px}
+@media (max-width:420px){.ltabs button[data-tab-go=grund]{flex:0 0 auto;font-size:0;gap:0;padding:6px 12px}.ltabs svg{width:17px;height:17px}}
+#app:not([data-cur=todo]) [data-tab=todo],#app:not([data-cur=over]) [data-tab=over],#app:not([data-cur=zeit]) [data-tab=zeit],#app:not([data-cur=grund]) [data-tab=grund]{display:none!important}
+#key{display:none}
+.tsec{padding-top:18px}
+.tsec>h2{font-size:24px;margin:22px 0 4px}
+.tsec>h2:first-child{margin-top:4px}
+.tsec>.sub{color:var(--mute);margin:0 0 12px;font-size:14px}
+.cardx{background:var(--soft);border-radius:20px;padding:14px 16px;margin-bottom:10px}
+.qcard textarea.qq{width:100%;border:0;background:none!important;font:inherit;font-weight:700;font-size:17px;line-height:1.3;padding:0;margin:0;min-height:0;resize:none;color:var(--ink);overflow:hidden}
+.qcard .qd{margin:2px 0 10px;color:var(--mute);font-size:14px}
+.qst{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.qst button{border:1.5px solid var(--rule);background:var(--bg);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:650;cursor:pointer;min-height:34px}
+.qst button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.qst button.ok[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.qst button.del{margin-left:auto;border:0;background:none;color:var(--mute)}
+.qcard textarea.qa{width:100%;margin-top:10px;border:0;border-radius:12px;background:var(--bg);padding:10px 12px;font:inherit;font-size:16px;min-height:44px;resize:vertical;color:var(--ink)}
+.addq{border:0;background:none;color:var(--blue);font-weight:650;cursor:pointer;padding:8px 0;font-size:15px}
+.dl{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.dl:first-of-type{border-top:1px solid var(--rule)}
+.dl .n{font-size:26px;font-weight:760;letter-spacing:-.04em;line-height:1;text-align:right}
+.dl .n small{display:block;font-size:11px;font-weight:600;color:var(--mute);letter-spacing:0;margin-top:3px}
+.dl .n.soon{color:var(--amber)}.dl .n.late{color:var(--red)}
+.dl b{font-weight:700;display:block;line-height:1.3}
+.dl span{font-size:13px;color:var(--mute)}
+.dl i.c{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.chk2{width:40px;height:40px;border-radius:50%;border:2px solid var(--rule);background:var(--bg);cursor:pointer;display:grid;place-items:center;padding:0}
+.chk2 svg{width:20px;height:20px;opacity:0}
+.chk2[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.chk2[aria-pressed=true] svg{opacity:1}
+.dl.done b{text-decoration:line-through;color:var(--mute)}
+.more2{border:0;background:none;color:var(--blue);font-weight:650;cursor:pointer;padding:10px 0;font-size:14px}
+.asm{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.asm b{font-weight:700}.asm p{margin:0;font-size:14px;color:var(--mute)}
+.asm .qst{margin-top:6px}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.hero .big{font-size:56px;font-weight:780;letter-spacing:-.06em;line-height:.9}
+.hero .big small{font-size:24px;letter-spacing:-.02em}
+.pbar{height:12px;border-radius:99px;background:var(--bg);overflow:hidden;margin-top:12px}
+.pbar i{display:block;height:100%;border-radius:99px;width:0;transition:width 1s cubic-bezier(.2,.8,.2,1)}
+.bars{display:grid;gap:14px}
+.bars .bl{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.bars .bl b{font-weight:700}.bars .bl span{font-variant-numeric:tabular-nums;font-weight:700}
+.bars small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.bars .pbar{height:10px;margin-top:6px}
+.cstrip{position:relative;display:flex;gap:4px;margin:4px 0 14px}
+.cstrip>div{position:relative;height:30px;border-radius:9px;overflow:hidden;background:var(--soft)}
+.cstrip>div i{position:absolute;inset:0 auto 0 0;opacity:.9}
+.cstrip>div span{position:relative;font-size:12px;font-weight:700;padding:0 8px;line-height:30px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.chap{background:var(--soft);border-radius:20px;margin-bottom:10px;padding:0;border:0!important}
+.chap summary{display:block;padding:14px 16px;min-height:0;font-weight:400}
+.chap summary::-webkit-details-marker{display:none}
+.chap .ch{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px}
+.chap .ch b{font-size:17px;font-weight:740;letter-spacing:-.02em}
+.chap .ch small{color:var(--mute);font-size:13px;white-space:nowrap}
+.chap .now{display:inline-block;font-size:11px;font-weight:750;color:#fff;background:var(--red);border-radius:99px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+.who{display:grid;grid-template-columns:26px minmax(0,1fr);gap:7px 10px;margin-top:10px;font-size:14px;align-items:start}
+.who .av{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:750}
+.who .av svg{width:14px;height:14px}
+.who div{padding-top:3px;line-height:1.35}
+.chap .warn1{margin:10px 0 0;padding:8px 10px;border-radius:12px;background:color-mix(in srgb,var(--amber) 18%,var(--bg));font-size:13px}
+.chap .pbar{height:6px;margin-top:12px}
+.chap .all{padding:0 16px 12px}
+.chap .all .ev{margin-left:0!important}
+.tabsec-hint{font-size:13px;color:var(--mute);margin:10px 0 0}
+</style>
+<section class="wrap tsec" data-tab="todo" id="tTodo"></section>
+<section class="wrap tsec" data-tab="over" id="tOver"></section>
 
 <style>
 .board{border-top:6px solid var(--ink);border-bottom:6px solid var(--ink);background:var(--soft)}
@@ -151,7 +228,7 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
 .qdet .ev .dot{left:-2px}
 @media (orientation:landscape) and (max-height:500px){.vbar{padding-top:8px}.lane{min-height:62px}.track{min-height:62px}.bar{top:16px}.stop{top:13px}}
 </style>
-<section class="board">
+<section class="board" data-tab="zeit">
  <div class="vbar"><div class="seg3" role="group" aria-label="Ansicht">
   <button data-lv="liste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Zeitstrahl</button>
   <button data-lv="jahre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Jahre</button>
@@ -163,7 +240,7 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
  <div class="scroll" id="vGantt" hidden><div class="grid" id="grid"></div></div>
  <p class="hint wrap" id="vhint"></p>
 </section>
-<section class="wrap detail" id="detail" aria-live="polite">
+<section class="wrap detail" data-tab="zeit" id="detail" aria-live="polite">
  <h2>Was hängt woran?</h2>
  <p>Tippe auf einen Balken oder Haltepunkt im Plan.</p>
 </section>
@@ -182,7 +259,7 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
 .warn p.bad{border-color:var(--red)}
 .warn p.ok{border-color:var(--green)}
 </style>
-<section class="wrap fa" id="rechner">
+<section class="wrap fa" data-tab="grund" id="rechner">
  <h2 id="fhead">Facharzt Innere Medizin</h2>
  <p class="sub" id="fsub"></p>
  <p class="lbl">Weiterbildungsszenario</p>
@@ -212,7 +289,7 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
 .ms small{display:block;color:var(--mute);font-size:13px;line-height:1.3}
 .ms b{font-size:24px;font-weight:800;display:block;line-height:1.2}
 </style>
-<section class="wrap">
+<section class="wrap" data-tab="grund">
  <div class="scroll"><div class="fline" id="fline"></div></div>
  <div class="lg" id="lg"></div>
  <ul class="ms" id="ms"></ul>
@@ -231,7 +308,7 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
 .row span{font-size:14px;text-align:right;line-height:1.25}.row span small{display:block;color:var(--mute);font-size:13px}
 .dot{width:14px;height:14px;border-radius:50%}
 </style>
-<section class="wrap mx">
+<section class="wrap mx" data-tab="grund">
  <h2 id="mxhead">Alle Kombinationen</h2>
  <p class="sub">Szenario × Umfang, mit deinen Einstellungen unten. Rote Linie: Antragsfrist. Rechts Ende der Weiterbildung und voraussichtliche Prüfung. Antippen zum Auswählen.</p>
  <div id="matrix"></div>
@@ -274,7 +351,7 @@ label.chk input{width:22px;min-height:22px}
 .pdet{padding:14px 16px;background:var(--soft);border-radius:10px;margin-top:8px;min-height:70px}
 .pdet h3{font-size:18px}.pdet p{margin:6px 0 0}
 </style>
-<section class="wrap pg" id="preg">
+<section class="wrap pg" data-tab="grund" id="preg">
  <h2 id="phead">Wann passt eine Schwangerschaft?</h2>
  <p class="sub">Jeder Kasten ist ein möglicher Monat für den Beginn der Schwangerschaft, durchgerechnet für alle Szenarien beim gewählten Umfang. Regeln: erst nach dem großen Urlaub, Lilly hat dabei einen Job, ist während der Bewerbungsphase für die Facharztstelle nicht schwanger und – wenn eingestellt – auch nicht rund um einen Stellenwechsel. Antippen für Details.</p>
  <div class="pkey" id="pkey"></div>
@@ -282,7 +359,7 @@ label.chk input{width:22px;min-height:22px}
  <div class="pdet" id="pdet" aria-live="polite"><p>Tippe auf einen Monat.</p></div>
 </section>
 
-<section class="wrap set">
+<section class="wrap set" data-tab="grund">
  <h2>Einstellungen</h2>
  <p class="note">Alle Werte sind vorläufig und bleiben in diesem Browser gespeichert. Nach Rückmeldung der Ärztekammer einfach anpassen.</p>
  <div id="form"></div>
@@ -300,7 +377,7 @@ ol,ul{margin:0;padding:0;list-style:none}
 .open li{padding:12px 0;border-top:1px solid var(--rule)}
 .open li strong{display:block}
 </style>
-<section class="wrap cols">
+<section class="wrap cols" data-tab="grund">
  <div><h2>Die Kette rückwärts gedacht</h2><ol class="chain" id="chain"></ol></div>
  <div><h2>Offene Fragen</h2><ul class="open" id="open"></ul></div>
 </section>
@@ -595,6 +672,101 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-lv],[data-
  else if(b.dataset.lp)showPast=true;
  renderViews()});
 matchMedia('(orientation: landscape)').addEventListener('change',()=>planRange&&renderViews());
+/* ---------- Ebenen: To-Dos · Übersicht ---------- */
+let qaOpen=new Set(),planCtx=null,todoPending=false,showAllDl=false,showDone=false,showAllAsm=false,showOkAsm=false,showClosedQ=false;
+const ik=it=>it.lane+':'+it.label;
+const DAY=864e5,today0=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const daysTo=d=>Math.round((new Date(d).setHours(0,0,0,0)-today0())/DAY);
+const QDONE=/gekl|erled|beantw/i;
+const SVGCHK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+const uniq=a=>{const m=new Map();a.forEach(it=>{if(!m.has(ik(it)))m.set(ik(it),it)});return [...m.values()]};
+function curTab(){const h=location.hash.slice(1);return ['todo','over','zeit','grund'].includes(h)?h:(lsG('lpTab')||'todo')}
+function setTab(t,push){$('app').dataset.cur=t;lsS('lpTab',t);document.querySelectorAll('[data-tab-go]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tabGo===t));
+ if(push)history.replaceState(null,'','#'+t);if(t==='over')animBars();}
+function animBars(){requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelectorAll('#tOver .pbar i[data-w]').forEach(i=>i.style.width=i.dataset.w+'%')))}
+function cdown(d){const n=daysTo(d);if(n<0)return `<div class="n late">${-n}<small>Tage drüber</small></div>`;if(n===0)return '<div class="n late">0<small>heute</small></div>';
+ if(n<=120)return `<div class="n${n<=30?' soon':''}">${n}<small>${n===1?'Tag':'Tage'}</small></div>`;return `<div class="n">${Math.round(n/30.44)}<small>Monate</small></div>`}
+function milestones(){return uniq(items.filter(it=>it.stop&&it.lane!=='art')).sort((a,b)=>a.stop-b.stop)}
+function renderTodo(){
+ const el=document.activeElement;if(el&&$('tTodo').contains(el)&&/INPUT|TEXTAREA/.test(el.tagName)){todoPending=true;return}
+ todoPending=false;const done=st.done||{},ok=st.ok||{},Q=st.open||[];
+ // Fragen
+ const openQ=Q.map((o,i)=>({o,i})).filter(x=>!QDONE.test(x.o.status||'')),closedQ=Q.map((o,i)=>({o,i})).filter(x=>QDONE.test(x.o.status||''));
+ const qc=({o,i})=>`<div class="cardx qcard"><textarea class="qq" data-p="open.${i}.q" rows="1" aria-label="Frage">${esc(o.q)}</textarea>${o.d?`<p class="qd">${esc(o.d)}</p>`:'<p class="qd"></p>'}
+  <div class="qst">${['offen','angefragt','geklärt'].map(x=>`<button data-qs="${i}|${x}" class="${x==='geklärt'?'ok':''}" aria-pressed="${(o.status||'offen')===x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}<button class="del" data-a="delOpen" data-i="${i}" aria-label="Frage löschen">Löschen</button></div>
+  ${o.a||qaOpen.has(i)?`<textarea class="qa" data-p="open.${i}.a" rows="1" placeholder="Antwort oder Notiz">${esc(o.a||'')}</textarea>`:`<button class="addq" data-qa="${i}" style="padding-bottom:0">+ Antwort eintragen</button>`}</div>`;
+ let h=`<h2>Was wir klären müssen</h2><p class="sub">Antworten, die den Plan weiterbringen. Status antippen, Antwort reinschreiben, wird für euch beide gespeichert.</p>`;
+ h+=openQ.map(qc).join('')||'<p class="sub">Alles geklärt.</p>';
+ h+=`<button class="addq" data-a="addOpen">+ Frage hinzufügen</button>`;
+ if(closedQ.length)h+=showClosedQ?`<h4 class="sub" style="margin-top:12px">Geklärt</h4>${closedQ.map(qc).join('')}`:`<button class="more2" data-tg="showClosedQ" style="display:block">${closedQ.length} geklärte ${closedQ.length===1?'Frage':'Fragen'} anzeigen</button>`;
+ // Fristen
+ const M=milestones(),open=M.filter(it=>!done[ik(it)]),fin=M.filter(it=>done[ik(it)]);
+ const late=open.filter(it=>daysTo(it.stop)<0),next=open.filter(it=>daysTo(it.stop)>=0);
+ const dl=it=>{const d=!!done[ik(it)];return `<div class="dl${d?' done':''}">${cdown(it.stop)}<div><b>${esc(it.label)}</b><span><i class="c" style="background:${itCol(it)}"></i>${esc(laneOf(it.lane).name)} · ${fd(it.stop)}${it.guess?' · Annahme':''}</span></div><button class="chk2" data-dn="${esc(ik(it))}" aria-pressed="${d}" aria-label="${esc(it.label)} erledigt">${SVGCHK}</button></div>`};
+ const shown=[...late,...(showAllDl?next:next.slice(0,5))];
+ h+=`<h2>Nächste Fristen &amp; Meilensteine</h2><p class="sub">Haken setzen, wenn erledigt. Zählt in die Übersicht.</p>${shown.map(dl).join('')}`;
+ if(next.length>5)h+=`<button class="more2" data-tg="showAllDl">${showAllDl?'Weniger anzeigen':`Alle ${next.length} anzeigen`}</button>`;
+ if(fin.length)h+=`<button class="more2" data-tg="showDone" style="display:block">${showDone?'Erledigte ausblenden':`${fin.length} erledigt anzeigen`}</button>${showDone?fin.map(dl).join(''):''}`;
+ // Annahmen
+ const A=uniq(items.filter(it=>it.g0&&it.lane!=='art')).sort((a,b)=>(a.stop||a.a)-(b.stop||b.a)),Ao=A.filter(it=>!ok[ik(it)]),Ak=A.filter(it=>ok[ik(it)]);
+ const as=it=>{const k=!!ok[ik(it)],w=it.stop?fd(it.stop):`${mY(it.a)} – ${mY(addD(it.b,-1))}`;return `<div class="asm"><b>${esc(it.label)}</b><p>${esc(laneOf(it.lane).name)} · ${w}</p><div class="qst"><button class="ok" data-ok="${esc(ik(it))}" aria-pressed="${k}">${k?'Bestätigt':'Stimmt so'}</button><button data-tab-go="grund">Ändern</button></div></div>`};
+ h+=`<h2>Annahmen prüfen</h2><p class="sub">Das hat der Plan geschätzt. Bestätigt, was feststeht, oder passt es in den Grundlagen an.</p>`;
+ h+=(showAllAsm?Ao:Ao.slice(0,4)).map(as).join('')||'<p class="sub">Alle Annahmen sind bestätigt.</p>';
+ if(Ao.length>4)h+=`<button class="more2" data-tg="showAllAsm">${showAllAsm?'Weniger anzeigen':`Alle ${Ao.length} anzeigen`}</button>`;
+ if(Ak.length)h+=`<button class="more2" data-tg="showOkAsm" style="display:block">${showOkAsm?'Bestätigte ausblenden':`${Ak.length} bestätigt anzeigen`}</button>${showOkAsm?Ak.map(as).join(''):''}`;
+ $('tTodo').innerHTML=h;
+ const fit=t=>{t.style.height='auto';t.style.height=(t.classList.contains('qq')?t.scrollHeight:Math.max(44,t.scrollHeight))+'px'};$('tTodo').querySelectorAll('textarea').forEach(fit);$('tTodo').oninput=e=>e.target.tagName==='TEXTAREA'&&fit(e.target);
+}
+function chapters(){const {r,um,hh,s0,end}=planCtx,ex1=addM(r.exam,1);
+ return [[hh?'Ankommen in Hamburg':'Bis zum Umzug',s0,um],[hh?'Weiterbildung in Hamburg':'Weiterbildung',um,r.antrag],['Facharzt',r.antrag,ex1],['Familie',ex1,end]]
+  .map(([n,a,b],i)=>({n,a,b,first:!i})).filter(c=>c.b>c.a)}
+function chapRows(c){
+ const inC=it=>it.stop?(it.lane==='home'?((it.stop>c.a||c.first)&&it.stop<=c.b):(it.stop>=c.a&&it.stop<c.b)):(it.a<c.b&&it.b>c.a);
+ const I=uniq(items.filter(inC)),lab=(f,n=3)=>[...new Set(I.filter(f).map(it=>it.stop?`${it.label} ${fd(it.stop).slice(0,6)}`:it.label))].slice(0,n).join(' · ');
+ const warn=[...new Set(I.map(it=>(it.text.match(/Achtung:? (.*)$/)||[])[1]).filter(Boolean))];
+ return {L:lab(it=>it.lane==='fa'||(it.lane==='fin'&&/^Lilly|Eltern|Mutter/.test(it.label))||(it.lane==='job'),4),A:lab(it=>it.lane==='me'),H:lab(it=>it.lane==='home'||it.lane==='fam'),T:lab(it=>it.lane==='trip'),warn,I};
+}
+function renderOver(){
+ const {r}=planCtx,now=new Date(),done=st.done||{},ok=st.ok||{},Q=st.open||[];
+ const pct=x=>Math.round(Math.max(0,Math.min(1,x))*100);
+ const tE=r.tEnd||r.end,share=Math.max(0,Math.min(1,(now-r.start)/(tE-r.start||1)));
+ const need=Math.max(st.req-st.rec,0),pFA=st.req?(st.req-need+need*share)/st.req:0;
+ const M=milestones(),mv=M.filter(it=>it.lane==='job'||it.lane==='home'),mvD=mv.filter(it=>done[ik(it)]).length;
+ const qD=Q.filter(o=>QDONE.test(o.status||'')).length;
+ const A=uniq(items.filter(it=>it.g0&&it.lane!=='art')),aD=A.filter(it=>ok[ik(it)]).length;
+ const B=[
+  ['Facharzt Lilly',pFA,`${n1(st.req-need+need*share)} von ${st.req} Monaten · Prüfung ${fm(r.exam)}`,'var(--blue)'],
+  ['Umzug nach Hamburg',mv.length?mvD/mv.length:0,`${mvD} von ${mv.length} Schritten erledigt`,'var(--green)'],
+  ['Fragen geklärt',Q.length?qD/Q.length:1,`${qD} von ${Q.length} beantwortet`,'var(--amber)'],
+  ['Plan bestätigt',A.length?aD/A.length:1,`${aD} von ${A.length} Annahmen bestätigt`,'var(--teal)']];
+ const tot=B.reduce((s,b)=>s+b[1],0)/B.length;
+ const C=chapters(),span=C.at(-1).b-C[0].a;
+ const ccol=['var(--green)','var(--blue)','var(--violet)','var(--red)'];
+ let h=`<div class="cardx"><div class="hero"><div><p class="sub" style="margin:0">Gesamtfortschritt</p><div class="big">${pct(tot)}<small> %</small></div></div><p class="sub" style="margin:0;text-align:right">Mittel aus<br>4 Bereichen</p></div><div class="pbar"><i data-w="${pct(tot)}" style="background:var(--ink)"></i></div></div>`;
+ h+=`<h2>Fortschritt nach Bereich</h2><div class="cardx bars">${B.map(([n,v,sub,c])=>`<div><div class="bl"><b>${n}</b><span>${pct(v)} %</span></div><div class="pbar"><i data-w="${pct(v)}" style="background:${c}"></i></div><small>${esc(sub)}</small></div>`).join('')}</div>`;
+ h+=`<h2>Euer Weg in ${C.length} Kapiteln</h2><p class="sub">Antippen zeigt alles, was in dem Kapitel passiert.</p><div class="cstrip">${C.map((c,i)=>{const p=pct((now-c.a)/(c.b-c.a));return `<div style="flex:${(c.b-c.a)/span}"><i style="width:${p}%;background:color-mix(in srgb,${ccol[i%4]} 45%,transparent)"></i><span>${i+1}</span></div>`}).join('')}</div>`;
+ const AV=(t,bg,fg)=>`<span class="av" style="background:color-mix(in srgb,${bg} 18%,var(--bg));color:${fg}">${t}</span>`;
+ const HOME='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>';
+ const SUN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+ h+=C.map((c,i)=>{const R=chapRows(c),cur=now>=c.a&&now<c.b,p=pct((now-c.a)/(c.b-c.a));
+  return `<details class="chap"><summary><div class="ch"><b>${i+1} · ${esc(c.n)}${cur?'<span class="now">jetzt</span>':''}</b><small>${mY(c.a)} – ${mY(addD(c.b,-1))}</small></div>
+  <div class="who">${R.L?AV('L','var(--blue)','var(--blue)')+`<div>${esc(R.L)}</div>`:''}${R.A?AV('A','var(--green)','var(--green)')+`<div>${esc(R.A)}</div>`:''}${R.H?AV(HOME,'var(--ink)','var(--ink)')+`<div>${esc(R.H)}</div>`:''}${R.T?AV(SUN,'var(--amber)','var(--amber)')+`<div>${esc(R.T)}</div>`:''}</div>
+  ${R.warn.map(w=>`<p class="warn1">${esc(w)}</p>`).join('')}<div class="pbar"><i data-w="${p}" style="background:${ccol[i%4]}"></i></div></summary>
+  <div class="all">${R.I.filter(it=>it.lane!=='art').sort((x,y)=>(x.stop||x.a)-(y.stop||y.a)).map(evRow).join('')}</div></details>`}).join('');
+ h+=`<p class="tabsec-hint">Fortschritt Facharzt nach Zeit gerechnet: anerkannte Monate plus anteilig die Zeit seit ${fd(r.start)}.</p>`;
+ $('tOver').innerHTML=h;if($('app').dataset.cur==='over')animBars();
+}
+document.addEventListener('focusout',e=>{if(todoPending&&$('tTodo').contains(e.target))setTimeout(()=>{if(!$('tTodo').contains(document.activeElement))renderTodo()},50)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tab-go],[data-qs],[data-dn],[data-ok],[data-tg],[data-qa]');if(!b)return;
+ if(b.dataset.qa){const i=+b.dataset.qa;qaOpen.add(i);renderTodo();const t=document.querySelector(`textarea[data-p="open.${i}.a"]`);t&&t.focus();return}
+ if(b.dataset.tabGo){setTab(b.dataset.tabGo,true);scrollTo({top:0});return}
+ if(b.dataset.tg){const k=b.dataset.tg;({showAllDl:()=>showAllDl=!showAllDl,showDone:()=>showDone=!showDone,showAllAsm:()=>showAllAsm=!showAllAsm,showOkAsm:()=>showOkAsm=!showOkAsm,showClosedQ:()=>showClosedQ=!showClosedQ})[k]();renderTodo();return}
+ if(b.dataset.qs){const [i,x]=b.dataset.qs.split('|');st.open[+i].status=x;renderLists()}
+ else if(b.dataset.dn){const k=b.dataset.dn;st.done||={};if(st.done[k])delete st.done[k];else st.done[k]=new Date().toISOString().slice(0,10)}
+ else if(b.dataset.ok){const k=b.dataset.ok;st.ok||={};if(st.ok[k])delete st.ok[k];else st.ok[k]=true}
+ run()});
+addEventListener('hashchange',()=>setTab(curTab()));
+setTab(curTab());
 function plan(r,pw=[]){
  const s0=new Date(2026,11,1);
  const N=Math.max(49,Math.ceil(months(s0,r.exam))+3);
@@ -643,6 +815,7 @@ function plan(r,pw=[]){
  if(!pw.some(x=>x.code==='green'))items.push({lane:'fam',a:um,b:addM(um,12),label:'Kein passendes Fenster – siehe Schwangerschafts-Prüfung',guess:1,text:'Mit den aktuellen Regeln gibt es im gewählten Szenario kein Fenster. Regeln oder Szenario anpassen.'});}
  items.push({lane:'fam',stop:addM(s0,N-1),label:'Kind 2',guess:1,text:'Ihr wollt mindestens zwei Kinder. Abstand noch offen.'});
 
+ items.forEach(it=>{if(it.guess){it.g0=1;if((st.ok||{})[ik(it)])it.guess=0}});
  const M=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
  let head='<div></div>';for(let i=0;i<N;i++){const m=(11+i)%12,y=2026+Math.floor((11+i)/12);head+=`<div class="${m===0?'y':''}">${m===0?y:M[m]}</div>`}
  const g=$('grid');g.style.minWidth=(150+N*34)+'px';
@@ -652,7 +825,7 @@ function plan(r,pw=[]){
  return it.stop?`<button class="stop" data-k="${k}" style="left:${P(it.stop)}%;border-color:${c}" aria-label="${esc(it.label)}"><b>${esc(it.label)}</b></button>`
  :`<button class="bar${it.guess?' guess':''}${dk?' dark':''}" data-k="${k}" style="left:${P(it.a)}%;width:calc(${P(it.b)-P(it.a)}% - 3px);background-color:${c}">${esc(it.label)}</button>`}).join('')
  }<div class="today" style="left:${t}%">${li===0?'<span>Heute</span>':''}</div></div></div>`).join('');
- planRange={s0,N};lastPlan=[r,pw];renderViews();
+ planRange={s0,N};lastPlan=[r,pw];planCtx={r,um,hh,zus,s0,end:addM(s0,N)};renderViews();renderTodo();renderOver();
  $('key').innerHTML=lanes.map(l=>`<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join('');
 
  const ch=[
