@@ -342,7 +342,7 @@ function todoRow(t) {
       <div class="box">${t.done ? icon('check') : ''}</div>
       <div class="grow">
         <div class="t">${esc(t.title)}</div>
-        <div class="meta">${icon(TODO_ICON[t.category] || 'pin')}${t.due_date ? `<span class="${overdue ? 'warn' : ''}">${esc(fmtDue(t))}</span><span>·</span>` : ''}${who ? `<span class="dot" style="background:${esc(who.color)}"></span>${esc(nameOf(t.assignee))}` : 'Zusammen'}${t.note ? `<span>·</span>${icon('note')}` : ''}</div>
+        <div class="meta">${icon(TODO_ICON[t.category] || 'pin')}${t.due_date ? `<span class="${overdue ? 'warn' : ''}">${esc(fmtDue(t))}</span><span>·</span>` : ''}${t.private ? `${icon('lock')}Privat` : who ? `<span class="dot" style="background:${esc(who.color)}"></span>${esc(nameOf(t.assignee))}` : 'Zusammen'}${t.note ? `<span>·</span>${icon('note')}` : ''}</div>
       </div>
     </div>`;
 }
@@ -365,7 +365,7 @@ async function toggleTodo(t) {
 
 function renderTodos() {
   const d = S.d, f = S.todoFilter, today = TODAY(), in7 = isoDay(addDays(new Date(), 7)), tomorrow = isoDay(addDays(new Date(), 1));
-  const match = (t) => (f === 'all' || (f === 'me' && t.assignee === d.me) || (f === 'other' && t.assignee === d.other?.id) || (f === 'both' && !t.assignee))
+  const match = (t) => (f === 'all' || (f === 'me' && t.assignee === d.me && !t.private) || (f === 'other' && t.assignee === d.other?.id) || (f === 'both' && !t.assignee) || (f === 'private' && t.private))
     && (!S.todoCat || t.category === S.todoCat);
   const open = openTodos().filter(match).sort((a, b) => ((a.due_date || '9') + (a.due_time || '')).localeCompare((b.due_date || '9') + (b.due_time || '')) || a.created_at.localeCompare(b.created_at));
   const done = d.todos.filter((t) => t.done && match(t)).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
@@ -377,13 +377,14 @@ function renderTodos() {
     ['Später', open.filter((t) => t.due_date > in7)],
     ['Ohne Datum', open.filter((t) => !t.due_date)],
   ].filter(([, l]) => l.length);
-  const seg = [['all', 'Alle'], ['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')], ['both', 'Zusammen']];
+  const seg = [['all', 'Alle'], ['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')], ['both', 'Zusammen'], ['private', icon('lock', 16)]];
 
   app.innerHTML = `
     <div class="row spread"><h1>To-Dos</h1><button class="secondary" id="new" style="padding:9px 14px">${icon('plus', 17)} Neu</button></div>
     <form id="quick" class="addbar"><input id="tq" placeholder="Schnell notieren …" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
-    <div class="seg" style="margin-top:12px">${seg.map(([k, l]) => `<button data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
+    <div class="seg" style="margin-top:12px">${seg.map(([k, l]) => `<button data-f="${k}" aria-pressed="${f === k}" ${k === 'private' ? 'aria-label="Privat" style="flex:.55"' : ''}>${l}</button>`).join('')}</div>
     <div class="chips scroll">${TODO_CATS.map(([c, i]) => `<button class="chip" data-c="${esc(c)}" aria-pressed="${S.todoCat === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
+    ${f === 'private' ? `<p class="muted small" style="margin:14px 4px 0">${icon('lock', 13, 'inl')} Nur du siehst diese To-Dos.</p>` : ''}
     ${buckets.length ? buckets.map(([h, l]) => `<h3 class="${h === 'Überfällig' ? 'warn' : ''}">${h}</h3><div class="card list">${l.map(todoRow).join('')}</div>`).join('')
       : `<div class="empty">${icon('check', 32)}<p>Nichts offen${f !== 'all' || S.todoCat ? ' in diesem Filter' : ''}.</p></div>`}
     ${done.length ? `<details><summary>${icon('chev', 16)} Erledigt · ${done.length}</summary><div class="card list">${done.slice(0, 30).map(todoRow).join('')}</div></details>` : ''}`;
@@ -392,9 +393,10 @@ function renderTodos() {
   $('#quick').onsubmit = (e) => {
     e.preventDefault();
     const title = $('#tq').value.trim(); if (!title) return;
-    const assignee = f === 'me' ? d.me : f === 'other' ? d.other?.id : null;
+    const priv = f === 'private';
+    const assignee = f === 'me' || priv ? d.me : f === 'other' ? d.other?.id : null;
     guard(async () => {
-      const [row] = await api.insert('todos', [{ title, category: S.todoCat || 'Sonstiges', assignee }]);
+      const [row] = await api.insert('todos', [{ title, category: S.todoCat || 'Sonstiges', assignee, private: priv }]);
       S.d.todos.push(row); rerender(); $('#tq').focus();
       toast('Notiert', { label: 'Details', fn: () => editTodo(row) });
     });
@@ -406,13 +408,15 @@ function renderTodos() {
 
 function editTodo(t) {
   const d = S.d, isNew = !t;
-  t = t || { title: '', category: S.todoCat || 'Sonstiges', assignee: S.todoFilter === 'me' ? d.me : S.todoFilter === 'other' ? d.other?.id : null };
+  t = t || { title: '', category: S.todoCat || 'Sonstiges', private: S.todoFilter === 'private', assignee: ['me', 'private'].includes(S.todoFilter) ? d.me : S.todoFilter === 'other' ? d.other?.id : null };
+  const mayPrivate = isNew || t.created_by === d.me;
   const who = [[d.me, d.meM.name], [d.other?.id, d.other?.name], ['', 'Zusammen']].filter(([id]) => id !== undefined);
   dialog(`
     <h2>${isNew ? 'Neues To-Do' : 'To-Do'}</h2>
     <label>Was?</label><input name="title" value="${esc(t.title)}" required placeholder="z. B. Hautarzt anrufen">
-    <label>Wer?</label><div class="seg">${who.map(([id, n]) => `<button type="button" data-who="${id}" aria-pressed="${(t.assignee || '') === id}">${esc(n)}</button>`).join('')}</div>
-    <input type="hidden" name="assignee" value="${t.assignee || ''}">
+    ${mayPrivate ? `<label class="check" style="margin-top:14px"><input type="checkbox" name="priv" ${t.private ? 'checked' : ''}> ${icon('lock', 16)} Privat – nur ich sehe das</label>` : ''}
+    <div id="whobox" ${t.private ? 'hidden' : ''}><label>Wer?</label><div class="seg">${who.map(([id, n]) => `<button type="button" data-who="${id}" aria-pressed="${(t.assignee || '') === id}">${esc(n)}</button>`).join('')}</div>
+    </div><input type="hidden" name="assignee" value="${t.assignee || ''}">
     <label>Kategorie</label><div class="chips">${TODO_CATS.map(([c, i]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${t.category === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
     <input type="hidden" name="category" value="${esc(t.category)}">
     <div class="row"><div class="grow"><label>Datum</label><input type="date" name="due_date" value="${t.due_date || ''}"></div>
@@ -422,12 +426,14 @@ function editTodo(t) {
     ${!isNew && t.due_date ? `<a class="btn secondary block" style="margin-top:14px" target="_blank" rel="noopener" href="${esc(calendarLink(t))}">${icon('cal', 17)} In Google Kalender eintragen</a>` : ''}
     <div class="row" style="margin-top:18px">${isNew ? '' : '<button type="button" class="danger" data-del>Löschen</button>'}<span class="grow"></span><button value="ok">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>`,
   async (f) => {
-    const row = { title: f.title.value.trim(), assignee: f.assignee.value || null, category: f.category.value,
+    const priv = !!f.priv?.checked;
+    const row = { title: f.title.value.trim(), assignee: priv ? d.me : f.assignee.value || null, category: f.category.value, ...(f.priv && { private: priv }),
       due_date: f.due_date.value || null, due_time: f.due_date.value && f.due_time.value ? f.due_time.value : null, note: f.note.value.trim() || null };
     if (isNew) await api.insert('todos', [row]); else await api.update('todos', t.id, row);
   },
   isNew ? null : async () => { await api.remove('todos', t.id); },
   (f) => {
+    if (f.priv) f.priv.onchange = () => { $('#whobox', f).hidden = f.priv.checked; };
     for (const b of f.querySelectorAll('[data-who]')) b.onclick = () => { f.assignee.value = b.dataset.who; f.querySelectorAll('[data-who]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
     for (const b of f.querySelectorAll('[data-cat]')) b.onclick = () => { f.category.value = b.dataset.cat; f.querySelectorAll('[data-cat]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
     for (const b of f.querySelectorAll('[data-d]')) b.onclick = () => { f.due_date.value = b.dataset.d === '' ? '' : isoDay(addDays(new Date(), +b.dataset.d)); if (!f.due_date.value) f.due_time.value = ''; };

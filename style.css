@@ -176,3 +176,6 @@ dialog .chips { margin-top: 0; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast:has(.toast-btn) { pointer-events: auto; }
 .toast-btn { background: transparent; color: inherit; padding: 0; font-size: 14px; opacity: .65; }
+
+.ic.inl { display: inline-block; vertical-align: -2px; }
+#whobox[hidden] { display: none; }
