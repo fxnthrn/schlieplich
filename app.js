@@ -1,4 +1,5 @@
 import { api, DEMO } from './api.js';
+import { icon } from './icons.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -8,12 +9,8 @@ const S = { d: null, todoFilter: 'all', todoCat: null };
 // Konstanten
 // ------------------------------------------------------------
 // Reihenfolge = Weg durch den Supermarkt
-const SHOP_CATS = [
-  ['Obst & Gemüse', '🥦'], ['Brot & Backwaren', '🥖'], ['Kühlregal', '🧀'], ['Fleisch & Fisch', '🥩'],
-  ['Tiefkühl', '🧊'], ['Vorrat', '🥫'], ['Süßes & Snacks', '🍫'], ['Getränke', '🧃'],
-  ['Drogerie', '🧴'], ['Haushalt', '🧻'], ['Sonstiges', '🛒'],
-];
-const SHOP_ICON = Object.fromEntries(SHOP_CATS);
+const SHOP_CATS = ['Obst & Gemüse', 'Brot & Backwaren', 'Kühlregal', 'Fleisch & Fisch', 'Tiefkühl', 'Vorrat',
+  'Süßes & Snacks', 'Getränke', 'Drogerie', 'Haushalt', 'Sonstiges'];
 // Erste Schätzung für neue Artikel; danach merkt sich die App eure Zuordnung
 const GUESS = {
   'Obst & Gemüse': 'apfel äpfel banane birne orange zitrone limette beere traube kiwi mango avocado tomate gurke paprika zwiebel knoblauch kartoffel möhre karotte salat spinat brokkoli zucchini aubergine pilz champignon lauch ingwer kräuter petersilie basilikum koriander frühlingszwiebel kohl rucola süßkartoffel kürbis obst gemüse',
@@ -28,10 +25,12 @@ const GUESS = {
   'Haushalt': 'spülmittel klopapier toilettenpapier küchenrolle müllbeutel waschmittel reiniger schwamm alufolie backpapier frischhaltefolie spültabs batterien glühbirne kerzen',
 };
 const TODO_CATS = [
-  ['Termine', '📅'], ['Gesundheit', '🩺'], ['Wohnung', '🏠'], ['Reisen', '✈️'],
-  ['Freunde & Familie', '🥂'], ['Erledigungen', '📬'], ['Sonstiges', '📌'],
+  ['Termine', 'cal'], ['Gesundheit', 'health'], ['Wohnung', 'home'], ['Reisen', 'plane'],
+  ['Freunde & Familie', 'users'], ['Erledigungen', 'mail'], ['Sonstiges', 'pin'],
 ];
 const TODO_ICON = Object.fromEntries(TODO_CATS);
+const HEART = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4 6.9 4c2.2 0 3.9 1.2 5.1 3 1.2-1.8 2.9-3 5.1-3C21 4 23.1 8.2 21.6 11.7 19.5 16.4 12 21 12 21z"/></svg>';
+const wordmark = (cls = '') => `<span class="wm ${cls}">Schlieplich${HEART}</span>`;
 
 // ------------------------------------------------------------
 // Helfer
@@ -44,7 +43,7 @@ const TODAY = () => isoDay(new Date());
 
 function toast(msg, action) {
   const t = $('#toast');
-  t.innerHTML = esc(msg) + (action ? ` <button class="toast-btn">${esc(action.label)}</button>` : '');
+  t.innerHTML = `<span>${esc(msg)}</span>` + (action ? `<button class="toast-btn">${esc(action.label)}</button>` : '');
   t.classList.add('show');
   if (action) $('.toast-btn', t).onclick = () => { t.classList.remove('show'); action.fn(); };
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), action ? 4500 : 2600);
@@ -118,6 +117,7 @@ async function boot() {
     return;
   }
   tabs.hidden = false;
+  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', more: 'more' }[a.dataset.tab], 23));
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
   let timer;
@@ -147,12 +147,12 @@ const rerender = () => { route.keep = true; route(); };
 function renderLogin() {
   tabs.hidden = true;
   app.innerHTML = `
-    <img src="logo.svg" alt="Schlieplich" class="logo big">
-    <p class="muted">Melde dich mit demselben Account an wie bei Schönes Schrubben.</p>
-    <form id="login" class="card">
+    <div style="margin:18vh 0 8px">${wordmark('big')}</div>
+    <p class="muted" style="margin-bottom:28px">Melde dich mit deinem Account von Schönes Schrubben an.</p>
+    <form id="login">
       <label for="em">E-Mail</label><input id="em" type="email" autocomplete="username" required>
       <label for="pw">Passwort</label><input id="pw" type="password" autocomplete="current-password" required>
-      <button class="block" style="margin-top:16px">Anmelden</button>
+      <button class="block" style="margin-top:22px">Anmelden</button>
     </form>`;
   $('#login').onsubmit = async (e) => {
     e.preventDefault();
@@ -171,23 +171,32 @@ function renderHome() {
   const d = S.d, h = new Date().getHours();
   const hi = h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
   const shopOpen = d.shop.filter((i) => !i.checked).length;
-  const due = openTodos().filter((t) => t.due_date && t.due_date <= TODAY() && isMine(t))
-    .sort((a, b) => (a.due_date + (a.due_time || '')).localeCompare(b.due_date + (b.due_time || '')));
-  const week = openTodos().filter((t) => t.due_date && t.due_date > TODAY() && t.due_date <= isoDay(addDays(new Date(), 7)));
+  const open = openTodos();
+  const byDue = (a, b) => (a.due_date + (a.due_time || '')).localeCompare(b.due_date + (b.due_time || ''));
+  const due = open.filter((t) => t.due_date && t.due_date <= TODAY() && isMine(t)).sort(byDue);
+  const week = open.filter((t) => t.due_date && t.due_date > TODAY() && t.due_date <= isoDay(addDays(new Date(), 7))).sort(byDue);
+  const nav = (href, ic, name, meta, extra = '') => `
+    <a class="nav ${extra}" ${href ? `href="${href}"` : ''}><span class="ico">${icon(ic, 19)}</span>
+      <span class="grow"><div class="name">${name}</div><div class="meta">${meta}</div></span>
+      ${href ? icon(href.startsWith('..') ? 'ext' : 'chev', 18, 'chev') : ''}</a>`;
   app.innerHTML = `
-    ${DEMO ? '<div class="banner">Demo-Modus: Daten bleiben nur in diesem Browser.</div>' : ''}
-    <img src="logo.svg" alt="Schlieplich" class="logo">
-    <p class="muted small" style="margin:6px 0 0">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+    ${DEMO ? '<div class="banner">Demo-Modus · Daten bleiben nur in diesem Browser</div>' : ''}
+    <div class="topbar">${wordmark()}<a class="avatar" href="#more" style="background:${esc(d.meM.color)}">${esc(d.meM.name.slice(0, 1).toUpperCase())}</a></div>
+    <p class="muted small" style="margin:22px 0 0">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     <h1>${hi}, ${esc(d.meM.name)}</h1>
-    <div class="hub">
-      <a class="card hub-tile" href="#shop"><span class="hi">🛒</span><b>Einkauf</b><span class="muted small">${shopOpen ? `${shopOpen} offen` : 'Alles da'}</span></a>
-      <a class="card hub-tile" href="#todos"><span class="hi">✅</span><b>To-Dos</b><span class="muted small">${openTodos().length} offen${due.length ? ` · <span class="overdue">${due.length} fällig</span>` : ''}</span></a>
-      <a class="card hub-tile" href="../putzplan/"><span class="hi">🧽</span><b>Putzen</b><span class="muted small">Schönes Schrubben ↗</span></a>
-      <div class="card hub-tile soon"><span class="hi">📦</span><b>Inventar</b><span class="muted small">kommt bald</span></div>
+    <div class="stats">
+      <a class="card stat" href="#shop"><div class="label">${icon('cart', 15)} Einkauf</div><div class="val">${shopOpen}</div><div class="sub">auf der Liste</div></a>
+      <a class="card stat" href="#todos"><div class="label">${icon('todo', 15)} To-Dos</div><div class="val">${open.length}</div><div class="sub">offen${due.length ? ` · <span class="warn">${due.length} fällig</span>` : ''}</div></a>
     </div>
-    <h2>Heute für dich</h2>
-    ${due.length ? `<div class="card list">${due.slice(0, 6).map(todoRow).join('')}</div>` : '<p class="muted">Nichts fällig. 🌿</p>'}
-    ${week.length ? `<h2>Nächste 7 Tage</h2><div class="card list">${week.slice(0, 6).map(todoRow).join('')}</div>` : ''}`;
+    ${due.length ? `<h2>Heute</h2><div class="card list">${due.slice(0, 6).map(todoRow).join('')}</div>` : ''}
+    ${week.length ? `<h2>Nächste 7 Tage</h2><div class="card list">${week.slice(0, 5).map(todoRow).join('')}</div>` : ''}
+    <h2>Bereiche</h2>
+    <div class="card list">
+      ${nav('#shop', 'cart', 'Einkauf', 'Liste und Stammartikel')}
+      ${nav('#todos', 'todo', 'To-Dos', 'Termine, Wohnung, Reisen …')}
+      ${nav('../putzplan/', 'clean', 'Putzen', 'Schönes Schrubben')}
+      ${nav('', 'box', 'Inventar', 'Kommt bald', 'soon')}
+    </div>`;
   bindTodoRows();
 }
 
@@ -200,36 +209,36 @@ function renderShop() {
   const done = d.shop.filter((i) => i.checked).sort((a, b) => (b.checked_at || '').localeCompare(a.checked_at || ''));
   const openNames = new Set(open.map((i) => i.name.toLowerCase()));
   const missingStaples = d.staples.filter((s) => !openNames.has(s.name.toLowerCase()));
-  const groups = SHOP_CATS.map(([c]) => [c, open.filter((i) => i.category === c)]).filter(([, l]) => l.length);
+  const groups = SHOP_CATS.map((c) => [c, open.filter((i) => i.category === c)]).filter(([, l]) => l.length);
   // Artikel, die ihr oft kauft, aber gerade nicht auf der Liste stehen
   const quick = d.catalog.filter((c) => !openNames.has(c.key)).slice(0, 12);
 
   app.innerHTML = `
-    <h1>Einkauf</h1>
+    <div class="row spread"><h1>Einkauf</h1><span class="muted num">${open.length ? `${open.length} offen` : ''}</span></div>
     <form id="add" class="addbar">
-      <input id="q" placeholder="z. B. 2 Milch, Tomaten …" autocomplete="off" enterkeyhint="done">
-      <button aria-label="Hinzufügen">＋</button>
+      <input id="q" placeholder="2 Milch, Tomaten, …" autocomplete="off" enterkeyhint="done">
+      <button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button>
     </form>
     <div id="sugg" class="chips"></div>
-    ${missingStaples.length ? `<button class="secondary block" id="staples" style="margin-top:12px">🔁 Wocheneinkauf hinzufügen (${missingStaples.length})</button>` : ''}
+    ${missingStaples.length ? `<button class="secondary block" id="staples" style="margin-top:12px">${icon('repeat', 17)} Wocheneinkauf hinzufügen · ${missingStaples.length}</button>` : ''}
     ${open.length ? groups.map(([c, l]) => `
-      <h3>${SHOP_ICON[c]} ${esc(c)}</h3>
+      <h3>${esc(c)}</h3>
       <div class="card list">${l.map((i) => `
         <div class="task shop" data-id="${i.id}">
           <div class="box"></div>
-          <div class="t grow">${esc(i.name)}${i.qty ? ` <span class="qty">${esc(i.qty)}</span>` : ''}${i.note ? `<div class="muted small">${esc(i.note)}</div>` : ''}</div>
+          <div class="grow"><div class="t">${esc(i.name)}${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}</div>${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}</div>
           ${i.added_by && i.added_by !== d.me ? `<span class="dot" style="background:${esc(member(i.added_by)?.color)}" title="von ${esc(nameOf(i.added_by))}"></span>` : ''}
-          <button class="x edit" aria-label="Bearbeiten">⋯</button>
+          <button class="x edit" aria-label="Bearbeiten">${icon('dots', 18)}</button>
         </div>`).join('')}
-      </div>`).join('') : `<div class="empty">🧺<p>Die Liste ist leer.</p></div>`}
-    ${quick.length ? `<h3>Schnell wieder hinzufügen</h3><div class="chips">${quick.map((c) => `<button class="chip" data-quick="${esc(c.name)}">${SHOP_ICON[c.category] || '🛒'} ${esc(c.name)}</button>`).join('')}</div>` : ''}
-    ${done.length ? `<details ${S.showDone ? 'open' : ''} id="donebox"><summary>Erledigt (${done.length})</summary>
+      </div>`).join('') : `<div class="empty">${icon('cart', 32)}<p>Die Liste ist leer.</p></div>`}
+    ${quick.length ? `<h3>Oft gekauft</h3><div class="chips">${quick.map((c) => `<button class="chip" data-quick="${esc(c.name)}">${icon('plus', 14)} ${esc(c.name)}</button>`).join('')}</div>` : ''}
+    ${done.length ? `<details ${S.showDone ? 'open' : ''} id="donebox"><summary>${icon('chev', 16)} Im Wagen · ${done.length}</summary>
       <div class="card list">${done.slice(0, 40).map((i) => `
-        <div class="task shop done" data-id="${i.id}"><div class="box">✓</div>
-          <div class="t grow">${esc(i.name)}${i.qty ? ` <span class="qty">${esc(i.qty)}</span>` : ''}</div>
+        <div class="task shop done" data-id="${i.id}"><div class="box">${icon('check')}</div>
+          <div class="t grow">${esc(i.name)}${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}</div>
           <span class="muted small">${esc(i.checked_by ? nameOf(i.checked_by) : '')}</span>
         </div>`).join('')}</div>
-      <button class="danger block" id="clear">Erledigte entfernen</button>
+      <button class="danger block" id="clear">${icon('trash', 16)} Liste aufräumen</button>
     </details>` : ''}`;
 
   const q = $('#q'), sugg = $('#sugg');
@@ -239,8 +248,8 @@ function renderShop() {
     const { name } = parseItem(q.value);
     const n = name.toLowerCase();
     const hits = d.catalog.filter((c) => c.key.startsWith(n) || (n.length > 2 && c.key.includes(n))).slice(0, 6);
-    sugg.innerHTML = hits.map((c) => `<button type="button" class="chip" data-s="${esc(c.name)}">${SHOP_ICON[c.category] || ''} ${esc(c.name)}</button>`).join('')
-      + (name ? `<span class="muted small hint">→ ${SHOP_ICON[guessCat(name)]} ${esc(guessCat(name))}</span>` : '');
+    sugg.innerHTML = hits.map((c) => `<button type="button" class="chip" data-s="${esc(c.name)}">${esc(c.name)}</button>`).join('')
+      + (name ? `<span class="muted small hint">→ ${esc(guessCat(name))}</span>` : '');
   };
   q.oninput = showSugg;
   sugg.onclick = (e) => {
@@ -300,10 +309,10 @@ async function toggleItem(item) {
 
 function editShopItem(item) {
   dialog(`
-    <h2 style="margin-top:0">Artikel bearbeiten</h2>
+    <h2>Artikel</h2>
     <label>Name</label><input name="name" value="${esc(item.name)}" required>
-    <div class="row"><div class="grow"><label>Menge</label><input name="qty" value="${esc(item.qty || '')}" placeholder="z. B. 2 oder 500 g"></div></div>
-    <label>Kategorie</label><select name="category">${SHOP_CATS.map(([c, i]) => `<option ${c === item.category ? 'selected' : ''} value="${esc(c)}">${i} ${esc(c)}</option>`).join('')}</select>
+    <label>Menge</label><input name="qty" value="${esc(item.qty || '')}" placeholder="z. B. 2 oder 500 g">
+    <label>Kategorie</label><select name="category">${SHOP_CATS.map((c) => `<option ${c === item.category ? 'selected' : ''} value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
     <label>Notiz</label><input name="note" value="${esc(item.note || '')}" placeholder="z. B. die laktosefreie">
     <label class="check"><input type="checkbox" name="staple" ${S.d.staples.some((s) => s.name.toLowerCase() === item.name.toLowerCase()) ? 'checked' : ''}> Stammartikel (jede Woche)</label>
     <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
@@ -330,10 +339,10 @@ function todoRow(t) {
   const overdue = !t.done && t.due_date && t.due_date < TODAY();
   return `
     <div class="task todo ${t.done ? 'done' : ''}" data-id="${t.id}">
-      <div class="box">${t.done ? '✓' : ''}</div>
+      <div class="box">${t.done ? icon('check') : ''}</div>
       <div class="grow">
         <div class="t">${esc(t.title)}</div>
-        <div class="meta">${TODO_ICON[t.category] || '📌'} ${t.due_date ? `<span class="${overdue ? 'overdue' : ''}">${esc(fmtDue(t))}</span> · ` : ''}${who ? `<span class="dot" style="background:${esc(who.color)}"></span> ${esc(nameOf(t.assignee))}` : '👫 Zusammen'}${t.note ? ' · 📝' : ''}</div>
+        <div class="meta">${icon(TODO_ICON[t.category] || 'pin')}${t.due_date ? `<span class="${overdue ? 'warn' : ''}">${esc(fmtDue(t))}</span><span>·</span>` : ''}${who ? `<span class="dot" style="background:${esc(who.color)}"></span>${esc(nameOf(t.assignee))}` : 'Zusammen'}${t.note ? `<span>·</span>${icon('note')}` : ''}</div>
       </div>
     </div>`;
 }
@@ -351,7 +360,7 @@ async function toggleTodo(t) {
   const patch = { done, done_at: done ? new Date().toISOString() : null, done_by: done ? S.d.me : null };
   Object.assign(t, patch); rerender();
   await guard(() => api.update('todos', t.id, patch));
-  if (done) toast('Erledigt 🎉', { label: 'Rückgängig', fn: () => toggleTodo(t) });
+  if (done) toast('Erledigt', { label: 'Rückgängig', fn: () => toggleTodo(t) });
 }
 
 function renderTodos() {
@@ -371,13 +380,13 @@ function renderTodos() {
   const seg = [['all', 'Alle'], ['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')], ['both', 'Zusammen']];
 
   app.innerHTML = `
-    <div class="row spread"><h1>To-Dos</h1><button class="round" id="new" aria-label="Neues To-Do">＋</button></div>
-    <form id="quick" class="addbar"><input id="tq" placeholder="Schnell notieren …" autocomplete="off" enterkeyhint="done"><button aria-label="Hinzufügen">＋</button></form>
+    <div class="row spread"><h1>To-Dos</h1><button class="secondary" id="new" style="padding:9px 14px">${icon('plus', 17)} Neu</button></div>
+    <form id="quick" class="addbar"><input id="tq" placeholder="Schnell notieren …" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
     <div class="seg" style="margin-top:12px">${seg.map(([k, l]) => `<button data-f="${k}" aria-pressed="${f === k}">${l}</button>`).join('')}</div>
-    <div class="chips scroll">${TODO_CATS.map(([c, i]) => `<button class="chip" data-c="${esc(c)}" aria-pressed="${S.todoCat === c}">${i} ${esc(c)}</button>`).join('')}</div>
-    ${buckets.length ? buckets.map(([h, l]) => `<h3 class="${h === 'Überfällig' ? 'overdue' : ''}">${h}</h3><div class="card list">${l.map(todoRow).join('')}</div>`).join('')
-      : `<div class="empty">✨<p>Nichts offen${f !== 'all' || S.todoCat ? ' in diesem Filter' : ''}.</p></div>`}
-    ${done.length ? `<details><summary>Erledigt (${done.length})</summary><div class="card list">${done.slice(0, 30).map(todoRow).join('')}</div></details>` : ''}`;
+    <div class="chips scroll">${TODO_CATS.map(([c, i]) => `<button class="chip" data-c="${esc(c)}" aria-pressed="${S.todoCat === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
+    ${buckets.length ? buckets.map(([h, l]) => `<h3 class="${h === 'Überfällig' ? 'warn' : ''}">${h}</h3><div class="card list">${l.map(todoRow).join('')}</div>`).join('')
+      : `<div class="empty">${icon('check', 32)}<p>Nichts offen${f !== 'all' || S.todoCat ? ' in diesem Filter' : ''}.</p></div>`}
+    ${done.length ? `<details><summary>${icon('chev', 16)} Erledigt · ${done.length}</summary><div class="card list">${done.slice(0, 30).map(todoRow).join('')}</div></details>` : ''}`;
 
   $('#new').onclick = () => editTodo(null);
   $('#quick').onsubmit = (e) => {
@@ -400,17 +409,17 @@ function editTodo(t) {
   t = t || { title: '', category: S.todoCat || 'Sonstiges', assignee: S.todoFilter === 'me' ? d.me : S.todoFilter === 'other' ? d.other?.id : null };
   const who = [[d.me, d.meM.name], [d.other?.id, d.other?.name], ['', 'Zusammen']].filter(([id]) => id !== undefined);
   dialog(`
-    <h2 style="margin-top:0">${isNew ? 'Neues To-Do' : 'To-Do'}</h2>
+    <h2>${isNew ? 'Neues To-Do' : 'To-Do'}</h2>
     <label>Was?</label><input name="title" value="${esc(t.title)}" required placeholder="z. B. Hautarzt anrufen">
     <label>Wer?</label><div class="seg">${who.map(([id, n]) => `<button type="button" data-who="${id}" aria-pressed="${(t.assignee || '') === id}">${esc(n)}</button>`).join('')}</div>
     <input type="hidden" name="assignee" value="${t.assignee || ''}">
-    <label>Kategorie</label><div class="chips">${TODO_CATS.map(([c, i]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${t.category === c}">${i} ${esc(c)}</button>`).join('')}</div>
+    <label>Kategorie</label><div class="chips">${TODO_CATS.map(([c, i]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${t.category === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
     <input type="hidden" name="category" value="${esc(t.category)}">
     <div class="row"><div class="grow"><label>Datum</label><input type="date" name="due_date" value="${t.due_date || ''}"></div>
-      <div style="width:42%"><label>Uhrzeit</label><input type="time" name="due_time" value="${t.due_time?.slice(0, 5) || ''}"></div></div>
+      <div style="width:40%"><label>Uhrzeit</label><input type="time" name="due_time" value="${t.due_time?.slice(0, 5) || ''}"></div></div>
     <div class="chips" id="dq"><button type="button" class="chip" data-d="0">Heute</button><button type="button" class="chip" data-d="1">Morgen</button><button type="button" class="chip" data-d="7">In 1 Woche</button><button type="button" class="chip" data-d="">Kein Datum</button></div>
     <label>Notiz</label><textarea name="note" rows="3" placeholder="Adresse, Telefonnummer, Details …">${esc(t.note || '')}</textarea>
-    ${!isNew && t.due_date ? `<a class="btn secondary block" style="margin-top:14px" target="_blank" rel="noopener" href="${esc(calendarLink(t))}">📅 In Google Kalender eintragen</a>` : ''}
+    ${!isNew && t.due_date ? `<a class="btn secondary block" style="margin-top:14px" target="_blank" rel="noopener" href="${esc(calendarLink(t))}">${icon('cal', 17)} In Google Kalender eintragen</a>` : ''}
     <div class="row" style="margin-top:18px">${isNew ? '' : '<button type="button" class="danger" data-del>Löschen</button>'}<span class="grow"></span><button value="ok">${isNew ? 'Hinzufügen' : 'Speichern'}</button></div>`,
   async (f) => {
     const row = { title: f.title.value.trim(), assignee: f.assignee.value || null, category: f.category.value,
@@ -435,19 +444,19 @@ function renderMore() {
     <h2>Stammartikel</h2>
     <p class="muted small">Landen mit „Wocheneinkauf hinzufügen“ auf der Liste.</p>
     <div class="card list">
-      ${d.staples.length ? d.staples.map((s) => `<div class="task-edit"><span>${SHOP_ICON[s.category] || '🛒'}</span><span class="grow">${esc(s.name)}${s.qty ? ` <span class="qty">${esc(s.qty)}</span>` : ''}</span><button class="x" data-rm="${s.id}" aria-label="Entfernen">✕</button></div>`).join('') : '<p class="muted small" style="margin:4px 0">Noch keine.</p>'}
-      <form id="addst" class="row" style="margin-top:10px"><input id="st" placeholder="Artikel hinzufügen …"><button>＋</button></form>
+      ${d.staples.length ? d.staples.map((s) => `<div class="task-edit"><span class="grow">${esc(s.name)}${s.qty ? `<span class="qty">${esc(s.qty)}</span>` : ''}</span><span class="muted small">${esc(s.category)}</span><button class="x" data-rm="${s.id}" aria-label="Entfernen">${icon('x', 17)}</button></div>`).join('') : '<p class="muted small" style="margin:10px 16px">Noch keine.</p>'}
     </div>
+    <form id="addst" class="addbar"><input id="st" placeholder="Stammartikel hinzufügen …"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
     <h2>Mein Profil</h2>
-    <div class="card">
+    <div>
       <label style="margin-top:0">Name</label><input id="myname" value="${esc(d.meM.name)}">
-      <label>Farbe</label><input id="mycolor" type="color" value="${esc(d.meM.color)}" style="height:46px;padding:4px">
+      <label>Farbe</label><input id="mycolor" type="color" value="${esc(d.meM.color)}" style="height:48px;padding:6px">
       <button class="secondary block" id="saveme" style="margin-top:12px">Speichern</button>
     </div>
     <h2>App installieren</h2>
     <p class="muted small">iPhone: In Safari öffnen → Teilen → „Zum Home-Bildschirm“.</p>
-    <button class="danger block" id="logout" style="margin-top:24px">Abmelden</button>
-    <p class="muted small" style="text-align:center">Schlieplich · v1</p>`;
+    <button class="danger block" id="logout" style="margin-top:24px">${icon('logout', 17)} Abmelden</button>
+    <p class="muted small" style="text-align:center;margin-top:28px">${wordmark()}<br>v1</p>`;
   for (const b of app.querySelectorAll('[data-rm]')) b.onclick = () => guard(async () => { await api.remove('shop_staples', b.dataset.rm); await refresh(); rerender(); });
   $('#addst').onsubmit = (e) => {
     e.preventDefault();

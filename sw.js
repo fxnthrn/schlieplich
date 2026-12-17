@@ -1,6 +1,6 @@
 // Service Worker: Offline-Grundgerüst + Push-Benachrichtigungen
-const CACHE = 'schlieplich-v2';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'config.js', 'manifest.webmanifest', 'logo.svg', 'icons/icon-192.png'];
+const CACHE = 'schlieplich-v3';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'config.js', 'manifest.webmanifest', 'icons.js', 'fonts/inter.woff2', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
