@@ -178,7 +178,7 @@ function animate(full) {
       io.unobserve(el);
     }
   }, { threshold: 0.12, rootMargin: '0px 0px -30px 0px' });
-  for (const el of app.querySelectorAll('h1, h2, h3, .stat, .card.list > *, .card.people, .card.goal, .card:has(.cols), .card.myday, .empty, .tile, .addbar, .seg, .chips, .photo, .photo-add, .searchbar, button.block, .hint-card')) { el.classList.add('reveal'); io.observe(el); }
+  for (const el of app.querySelectorAll('h1, h2, h3, .stat, .card.list > *, .card.people, .card.goal, .card:has(.cols), .card.myplan, .btile, .empty, .tile, .addbar, .seg, .chips, .photo, .photo-add, .searchbar, button.block, .hint-card')) { el.classList.add('reveal'); io.observe(el); }
   for (const el of app.querySelectorAll('.bar, [data-count]')) io.observe(el);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -218,16 +218,13 @@ function cleanMeta() {
   return stale ? `Am längsten her: ${stale[0].name} (${ago(stale[1]?.done_at)})` : 'Schönes Schrubben';
 }
 function myDayCard() {
-  const d = S.d, today = TODAY();
-  const items = d.pitems.filter((it) => it.day === today && !it.list_id);
-  const rs = d.proutines.filter((r) => r.active && r.weekdays.includes(wdOf(today)));
-  const open = sortItems(items.filter((i) => !i.done));
-  const total = items.length + rs.length, done = items.filter((i) => i.done).length + rs.filter((r) => d.plog.some((l) => l.routine_id === r.id && l.day === today)).length;
-  return `<h2>Mein Tag</h2><a class="card myday" href="#plan">
-    <div class="row spread"><span class="muted small">${open.length ? `${open.length} offen` : total ? 'Alles erledigt 🎉' : 'Noch nichts geplant'}${rs.length ? ` · ${rs.length} Routinen` : ''}</span><b class="num small">${done}/${total}</b></div>
-    <div class="bar tint-violet" style="margin:8px 0 ${open.length ? 6 : 0}px"><i style="--w:${total ? Math.round((done / total) * 100) : 0}%"></i></div>
-    ${open.slice(0, 4).map((it) => `<div class="mdrow" style="${it.color ? `--pc:${PCOLORS[it.color]}` : ''}"><span class="sqbox"></span><span class="grow">${esc(it.title)}</span>${it.time ? `<span class="muted small">${fmtTime(it.time)}</span>` : ''}${prioSvg(it.priority)}</div>`).join('')}
-    ${open.length > 4 ? `<div class="muted small" style="margin-top:4px">+ ${open.length - 4} weitere</div>` : ''}</a>`;
+  const tiles = BUCKETS.map((b) => {
+    const open = bucketItems(b.k).filter((i) => !i.done);
+    return `<a class="mini tint-${b.tint}" href="#plan/b/${b.k}"><span class="bic">${icon(b.ic, 15)}</span><b class="num" data-count="${open.length}">${open.length}</b><span>${b.name}</span></a>`;
+  }).join('');
+  const easy = bucketItems('easy').filter((i) => !i.done);
+  return `<h2>Mein Planer</h2><div class="card myplan"><div class="minis">${tiles}</div>
+    ${easy.length ? `<a class="easyhint" href="#plan/b/easy">${icon('sofa', 15)} Keine Energie? ${pl(easy.length, 'leichte Sache wartet', 'leichte Sachen warten')} auf dich ${icon('chev', 14)}</a>` : ''}</div>`;
 }
 function renderHome() {
   const d = S.d, h = new Date().getHours();
@@ -587,57 +584,50 @@ function renderMore() {
 }
 
 // ------------------------------------------------------------
-// Mein Planer (nach Vorbild NoteCircle) – privat pro Person
+// Mein Planer – privat pro Person. Fächer nach Gewicht statt Tage:
+// Drängt · Demnächst · Leicht · Irgendwann (+ Checklisten)
 // ------------------------------------------------------------
-const PCOLORS = { red: '#ef6461', violet: '#8b5cf6', blue: '#5b8def', green: '#3fbf7f', lime: '#a3d15b', yellow: '#f5c84c', orange: '#f59a52', sky: '#5bb8f5' };
-const WDL = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-const wdOf = (iso) => ((new Date(iso + 'T12:00').getDay() + 6) % 7) + 1; // 1 = Mo
-const mondayIso = (iso) => isoDay(addDays(new Date(iso + 'T12:00'), -(wdOf(iso) - 1)));
+const BUCKETS = [
+  { k: 'urgent', name: 'Drängt', ic: 'flame', tint: 'coral', sub: 'Brennt oder schiebst du schon ewig vor dir her' },
+  { k: 'soon', name: 'Demnächst', ic: 'arrow', tint: 'violet', sub: 'Nicht akut, aber bald mal angehen' },
+  { k: 'easy', name: 'Leicht', ic: 'sofa', tint: 'mint', sub: 'Wenig Grips – geht auch abends beim Film' },
+  { k: 'someday', name: 'Irgendwann', ic: 'cloud', tint: 'sky', sub: 'Nicht wichtig, nur nicht vergessen' },
+];
+const BK = Object.fromEntries(BUCKETS.map((b) => [b.k, b]));
 const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} };
-S.psort = ls('psort') || 'manual';
-S.phideDone = ls('phide') === '1';
-
-const prioSvg = (n) => n ? `<svg class="prio" viewBox="0 0 14 22" aria-label="Priorität ${n}">${[0, 1, 2].map((i) =>
-  `<path d="M2 ${17 - i * 6}l5-4 5 4" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke="var(--prio)" opacity="${i < n ? 1 : 0.22}"/>`).join('')}</svg>` : '';
-const pdot = (c) => (c && PCOLORS[c] ? `<span class="dot" style="background:${PCOLORS[c]}"></span>` : '');
-const fmtTime = (t) => (t ? t.slice(0, 5) : '');
 const daysListed = (it) => Math.max(0, Math.floor((Date.now() - new Date(it.created_at)) / DAY));
+const byOrder = (a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at);
+const bucketItems = (k) => S.d.pitems.filter((it) => !it.list_id && it.bucket === k);
+const nextSort = (list) => (list.length ? Math.max(...list.map((x) => x.sort)) + 1 : 0);
 
-function sortItems(list) {
-  const by = S.psort;
-  return [...list].sort((a, b) =>
-    by === 'time' ? (a.time || '99').localeCompare(b.time || '99') || a.sort - b.sort
-      : by === 'priority' ? b.priority - a.priority || a.sort - b.sort
-        : a.sort - b.sort || a.created_at.localeCompare(b.created_at));
-}
 const modeSwitch = (cur) => `<div class="seg modeswitch"><button data-mode="plan" aria-pressed="${cur === 'plan'}">${icon('user', 15)} Mein Planer</button><button data-mode="shared" aria-pressed="${cur === 'shared'}">${icon('users', 15)} Gemeinsam</button></div>`;
 const bindModeSwitch = () => app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { ls('todoMode', b.dataset.mode); location.hash = b.dataset.mode === 'plan' ? '#plan' : '#todos'; }));
-const pnav = (cur) => `<div class="chips scroll pnav">${[['day', 'cal', 'Tag'], ['someday', 'clock', 'Someday'], ['lists', 'todo', 'Listen'], ['routines', 'repeat', 'Routinen'], ['goals', 'target', 'Ziele']]
-  .map(([k, ic, l]) => `<button class="chip" data-pnav="${k}" aria-pressed="${cur === k}">${icon(ic)} ${l}</button>`).join('')}</div>`;
-const bindPnav = () => app.querySelectorAll('[data-pnav]').forEach((b) => (b.onclick = () => { location.hash = b.dataset.pnav === 'day' ? '#plan' : '#plan/' + b.dataset.pnav; }));
 
 function renderPlanner(sub, arg) {
-  if (sub === 'someday') return renderSomeday();
   if (sub === 'lists') return renderLists(arg);
-  if (sub === 'routines') return renderRoutines();
-  if (sub === 'goals') return renderGoals(arg);
-  return renderDay(sub === 'day' && /^\d{4}-\d\d-\d\d$/.test(arg || '') ? arg : TODAY());
+  const k = BK[arg] && sub === 'b' ? arg : ls('pbucket') && BK[ls('pbucket')] ? ls('pbucket') : 'urgent';
+  return renderBucket(k);
 }
 
-// Zeilen
-function pRow(it, opts = {}) {
-  const goal = it.goal_id && S.d.pgoals.find((g) => g.id === it.goal_id);
-  const meta = [it.time ? `${icon('clock', 12)}${fmtTime(it.time)}${it.remind_min != null ? ' ' + icon('bell', 12) : ''}` : '',
-    opts.someday ? `${icon('clock', 12)} seit ${pl(daysListed(it), 'Tag', 'Tagen')}` : '', opts.showDay && it.day ? fmtDue({ due_date: it.day }) : '',
-    goal ? `${icon('target', 12)} ${esc(goal.title)}` : '', it.note ? icon('note', 12) : ''].filter(Boolean).join('<span>·</span>');
-  return `<div class="task prow ${it.done ? 'done' : ''}" data-id="${it.id}" style="${it.color ? `--pc:${PCOLORS[it.color]}` : ''}">
-    <div class="box sq">${it.done ? icon('check') : ''}</div>
-    <div class="grow"><div class="t">${esc(it.title)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>
-    ${prioSvg(it.priority)}${pdot(it.color)}
-    ${opts.drag ? `<span class="handle" aria-label="Verschieben">${icon('grip', 18)}</span>` : ''}</div>`;
+function bucketTiles(cur) {
+  return `<div class="btiles">${BUCKETS.map((b) => {
+    const n = bucketItems(b.k).filter((i) => !i.done).length;
+    return `<a class="btile tint-${b.tint} ${cur === b.k ? 'sel' : ''}" href="#plan/b/${b.k}"><span class="bic">${icon(b.ic, 18)}</span>
+      <span class="grow"><b>${b.name}</b></span><span class="bn num" data-count="${n}">${n}</span></a>`; }).join('')}
+    <a class="btile listtile ${cur === 'lists' ? 'sel' : ''}" href="#plan/lists"><span class="bic">${icon('todo', 18)}</span><span class="grow"><b>Checklisten</b></span><span class="bn num">${S.d.plists.length}</span></a></div>`;
 }
-function bindPRows(root = app) {
-  for (const row of root.querySelectorAll('.prow')) {
+
+function pRow(it, drag) {
+  const b = BK[it.bucket], dl = daysListed(it);
+  const old = !it.done && it.bucket === 'urgent' && dl >= 30;
+  return `<div class="task prow ${it.done ? 'done' : ''}" data-id="${it.id}" style="--pc:var(--${it.list_id ? 'violet' : b.tint})">
+    <div class="box sq">${it.done ? icon('check') : ''}</div>
+    <div class="grow"><div class="t">${esc(it.title)}</div>
+      <div class="meta">${it.done ? '' : `<span class="${old ? 'warn' : ''}">${dl === 0 ? 'heute notiert' : `seit ${pl(dl, 'Tag', 'Tagen')}`}</span>`}${it.note ? `<span>·</span>${icon('note', 12)}` : ''}</div></div>
+    ${drag ? `<span class="handle" aria-label="Verschieben">${icon('grip', 18)}</span>` : ''}</div>`;
+}
+function bindPRows() {
+  for (const row of app.querySelectorAll('.prow')) {
     row.onclick = (e) => {
       if (e.target.closest('.handle')) return;
       const it = S.d.pitems.find((x) => x.id === row.dataset.id); if (!it) return;
@@ -645,31 +635,14 @@ function bindPRows(root = app) {
       editPItem(it);
     };
   }
-  for (const row of root.querySelectorAll('.srow')) {
-    row.onclick = (e) => {
-      const t = S.d.todos.find((x) => x.id === row.dataset.id); if (!t) return;
-      if (e.target.closest('.box')) return toggleTodo(t, row);
-      editTodo(t);
-    };
-  }
-  for (const row of root.querySelectorAll('.rrow')) {
-    row.onclick = async (e) => {
-      const r = S.d.proutines.find((x) => x.id === row.dataset.id), day = row.dataset.day;
-      if (!e.target.closest('.box')) return editRoutine(r);
-      const done = !S.d.plog.some((l) => l.routine_id === r.id && l.day === day);
-      if (done) { S.d.plog.push({ routine_id: r.id, day }); row.classList.add('checking'); } else S.d.plog = S.d.plog.filter((l) => !(l.routine_id === r.id && l.day === day));
-      if (done && !REDUCED) await sleep(300);
-      rerender(); await guard(() => api.logRoutine(r.id, day, done));
-    };
-  }
 }
 async function togglePItem(it, row) {
   const done = !it.done;
-  if (row && done && !REDUCED) { row.classList.add('checking'); row.querySelector('.box').innerHTML = icon('check'); await sleep(S.phideDone ? 420 : 260); if (S.phideDone) row.classList.add('leaving'); }
+  if (row && done && !REDUCED) { row.classList.add('checking', 'leaving'); row.querySelector('.box').innerHTML = icon('check'); await sleep(480); }
   const patch = { done, done_at: done ? new Date().toISOString() : null };
   Object.assign(it, patch); rerender();
   await guard(() => api.update('planner_items', it.id, patch));
-  if (done) toast('Erledigt', { label: 'Rückgängig', fn: () => togglePItem(it) });
+  if (done) toast(it.bucket === 'urgent' ? 'Geschafft! Eins weniger, das drückt 💪' : 'Erledigt', { label: 'Rückgängig', fn: () => togglePItem(it) });
 }
 // Ziehen zum Sortieren (Griff rechts)
 function dragSort(container, onDrop) {
@@ -700,9 +673,8 @@ async function saveOrder(ids) {
   rerender();
   await guard(() => Promise.all(changed.map((it) => api.update('planner_items', it.id, { sort: it.sort }))));
 }
-const nextSort = (list) => (list.length ? Math.max(...list.map((x) => x.sort)) + 1 : 0);
 
-// Eingabefeld unten (Tippen oder Sprechen, mehrere mit Komma/Zeilen)
+// Eingabefeld (Tippen oder Sprechen, eine Zeile = eine Aufgabe)
 function addBox(placeholder) {
   return `<form class="capture paddbox" id="padd"><textarea id="ptxt" rows="1" placeholder="${esc(placeholder)}"></textarea>
     <div class="row">${SR ? `<button type="button" class="secondary mic" id="pmic">${icon('mic', 17)}</button>` : ''}<span class="grow"></span><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></div></form>`;
@@ -716,10 +688,7 @@ function bindAddBox(makeRows) {
     e.preventDefault();
     const titles = ta.value.split(/\n/).map((s) => s.trim()).filter(Boolean);
     if (!titles.length) return;
-    guard(async () => {
-      const rows = await api.insert('planner_items', makeRows(titles));
-      S.d.pitems.push(...rows); S.focusAdd = true; rerender();
-    });
+    guard(async () => { const rows = await api.insert('planner_items', makeRows(titles)); S.d.pitems.push(...rows); S.focusAdd = true; rerender(); });
   };
   if (S.focusAdd) { S.focusAdd = false; ta.focus(); }
   const mic = $('#pmic');
@@ -736,99 +705,33 @@ function bindAddBox(makeRows) {
   }
 }
 
-// ---------- Tagesansicht ----------
-function renderDay(day) {
-  const d = S.d, today = TODAY(), isToday = day === today;
-  const date = new Date(day + 'T12:00');
-  const mine = d.pitems.filter((it) => it.day === day && !it.list_id);
-  const shared = d.todos.filter((t) => t.due_date === day && t.assignee === d.me);
-  const routines = d.proutines.filter((r) => r.active && r.weekdays.includes(wdOf(day)) && (r.created_at || '') .slice(0, 10) <= (day >= today ? '9999' : day));
-  const rDone = (r) => d.plog.some((l) => l.routine_id === r.id && l.day === day);
-  const visible = sortItems(mine.filter((it) => !(S.phideDone && it.done)));
-  const open = sortItems(visible.filter((it) => !it.done)), doneL = visible.filter((it) => it.done);
-  const total = mine.length + routines.length + shared.length;
-  const doneN = mine.filter((i) => i.done).length + routines.filter(rDone).length + shared.filter((t) => t.done).length;
-  const overdue = isToday ? d.pitems.filter((it) => it.day && it.day < today && !it.done && !it.list_id) : [];
-  const mon = mondayIso(day);
-  const week = [...Array(7)].map((_, i) => isoDay(addDays(new Date(mon + 'T12:00'), i)));
-  const cnt = (iso) => d.pitems.filter((it) => it.day === iso && !it.done && !it.list_id).length + d.todos.filter((t) => t.due_date === iso && t.assignee === d.me && !t.done).length;
-  const drag = S.psort === 'manual' && S.preorder;
+// ---------- Ein Fach ----------
+function renderBucket(k) {
+  ls('pbucket', k);
+  const b = BK[k], items = bucketItems(k);
+  const open = items.filter((i) => !i.done).sort(byOrder), done = items.filter((i) => i.done).sort((x, y) => (y.done_at || '').localeCompare(x.done_at || ''));
+  const drag = !!S.preorder;
   app.innerHTML = `
     <div class="glow"></div>
     ${modeSwitch('plan')}
-    ${pnav('day')}
-    <div class="dayhead">
-      <div><div class="muted small daymonth">${date.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</div>
-        <div class="bigday"><span class="num">${date.getDate()}.</span>${date.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '')}${isToday ? '<span class="todaybadge">HEUTE</span>' : ''}</div></div>
-      <div class="row" style="gap:6px">
-        <button class="x tool ${S.psort !== 'manual' ? 'on' : ''}" id="psort" aria-label="Sortieren">${icon('sort', 20)}</button>
-        <label class="x tool" aria-label="Datum wählen">${icon('cal', 20)}<input type="date" id="pjump" value="${day}"></label>
-      </div>
-    </div>
-    ${S.psortOpen ? `<div class="sortbar"><span class="muted small">Sortieren nach</span>
-      ${[['manual', 'Eigene'], ['time', 'Uhrzeit'], ['priority', 'Priorität']].map(([k, l]) => `<button class="chip" data-ps="${k}" aria-pressed="${S.psort === k}">${l}</button>`).join('')}
-      ${S.psort === 'manual' ? `<button class="chip" id="preorder" aria-pressed="${!!S.preorder}">${icon('grip', 14)} Ziehen</button>` : ''}</div>` : ''}
-    <div class="weekstrip" id="wstrip">${week.map((iso) => { const n = cnt(iso); const dt = new Date(iso + 'T12:00');
-      return `<button data-day="${iso}" class="${iso === day ? 'sel' : ''} ${iso === today ? 'today' : ''}"><span>${WDL[wdOf(iso) - 1]}</span><b>${dt.getDate()}</b><i>${n ? '•'.repeat(Math.min(n, 3)) : ''}</i></button>`; }).join('')}</div>
-    <div class="dayprog"><div class="bar tint-violet" style="margin:0"><i style="--w:${total ? Math.round((doneN / total) * 100) : 0}%"></i></div><span class="muted small num">${doneN}/${total}</span></div>
-    ${overdue.length ? `<button class="card overdue-banner" id="pullover">${icon('undo', 16)} ${pl(overdue.length, 'offene Aufgabe', 'offene Aufgaben')} von früher – nach heute holen</button>` : ''}
-    <div id="swipe">
-    ${routines.length ? `<h3><span class="rdot"></span>Routinen</h3><div class="card list">${routines.map((r) => `
-      <div class="task rrow ${rDone(r) ? 'done' : ''}" data-id="${r.id}" data-day="${day}" style="${r.color ? `--pc:${PCOLORS[r.color]}` : ''}"><div class="box sq">${rDone(r) ? icon('check') : ''}</div>
-        <div class="grow"><div class="t">${esc(r.title)}</div>${r.time ? `<div class="meta">${icon('clock', 12)}${fmtTime(r.time)}</div>` : ''}</div>${prioSvg(r.priority)}${pdot(r.color)}</div>`).join('')}</div>` : ''}
-    ${shared.length ? `<h3>${icon('users', 13, 'inl')} Gemeinsam</h3><div class="card list">${shared.map((t) => `
-      <div class="task srow ${t.done ? 'done' : ''}" data-id="${t.id}"><div class="box sq">${t.done ? icon('check') : ''}</div>
-        <div class="grow"><div class="t">${esc(t.title)}</div><div class="meta">${catIcon(t.category)}${t.due_time ? fmtTime(t.due_time) + '<span>·</span>' : ''}${t.private ? 'Privat' : 'aus To-Dos'}</div></div></div>`).join('')}</div>` : ''}
-    ${routines.length || shared.length ? '<h3>Aufgaben</h3>' : '<div style="height:12px"></div>'}
-    ${open.length || doneL.length ? `<div class="card list" id="plist">${open.map((it) => pRow(it, { drag })).join('')}${doneL.map((it) => pRow(it)).join('')}</div>`
-      : `<div class="empty" style="padding:22px 0 8px">${icon('sparkles', 26)}<p>${isToday ? 'Noch nichts für heute.' : 'Nichts geplant.'}</p></div>`}
-    </div>
-    ${addBox('Todo hinzufügen …')}
-    <label class="check hidedone"><input type="checkbox" id="phide" ${S.phideDone ? 'checked' : ''}> Erledigte ausblenden</label>`;
-  bindModeSwitch(); bindPnav(); bindPRows();
-  const go = (iso, dir) => { S.pdir = dir; location.hash = iso === today ? '#plan' : '#plan/day/' + iso; };
-  app.querySelectorAll('#wstrip [data-day]').forEach((b) => (b.onclick = () => go(b.dataset.day, b.dataset.day > day ? 1 : -1)));
-  $('#pjump').onchange = (e) => e.target.value && go(e.target.value, e.target.value > day ? 1 : -1);
-  $('#psort').onclick = () => { S.psortOpen = !S.psortOpen; rerender(); };
-  app.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => { S.psort = b.dataset.ps; ls('psort', S.psort); S.preorder = false; rerender(); }));
-  if ($('#preorder')) $('#preorder').onclick = () => { S.preorder = !S.preorder; rerender(); };
-  $('#phide').onchange = (e) => { S.phideDone = e.target.checked; ls('phide', S.phideDone ? '1' : '0'); rerender(); };
-  if ($('#pullover')) $('#pullover').onclick = () => guard(async () => {
-    const base = nextSort(mine);
-    await Promise.all(overdue.map((it, i) => api.update('planner_items', it.id, { day: today, sort: base + i })));
-    await refresh(); rerender(); toast(`${overdue.length} nach heute geholt`);
-  });
+    ${bucketTiles(k)}
+    <div class="bhead tint-${b.tint}"><div class="grow"><h2 style="margin:0">${b.name}</h2><div class="muted small">${b.sub}</div></div>
+      ${k === 'easy' && open.length > 1 ? `<button class="secondary" id="pick" style="padding:9px 13px;font-size:14px">${icon('sparkles', 15)} Such mir eins aus</button>` : ''}
+      <button class="x tool ${drag ? 'on' : ''}" id="preorder" aria-label="Reihenfolge ändern">${icon('grip', 20)}</button></div>
+    ${open.length ? `<div class="card list" id="plist">${open.map((it) => pRow(it, drag)).join('')}</div>`
+      : `<div class="empty" style="padding:26px 0 6px">${icon(b.ic, 28)}<p>${k === 'urgent' ? 'Nichts drängt gerade. 🌿' : 'Hier ist noch nichts.'}</p></div>`}
+    ${addBox(k === 'easy' ? 'Etwas Leichtes …' : k === 'urgent' ? 'Was drängt? …' : k === 'someday' ? 'Irgendwann mal …' : 'Was steht demnächst an? …')}
+    ${done.length ? `<details><summary>${icon('chev', 16)} Erledigt · ${done.length}</summary><div class="card list">${done.slice(0, 30).map((it) => pRow(it)).join('')}</div></details>` : ''}`;
+  bindModeSwitch(); bindPRows();
+  $('#preorder').onclick = () => { S.preorder = !S.preorder; rerender(); };
   if (drag && $('#plist')) dragSort($('#plist'), saveOrder);
-  bindAddBox((titles) => titles.map((title, i) => ({ title, day, sort: nextSort(mine) + i })));
-  // Wischen: links = nächster Tag, rechts = vorheriger
-  const sw = $('#swipe'); let x0 = null, y0 = null;
-  sw.ontouchstart = (e) => { if (e.target.closest('.handle')) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; };
-  sw.ontouchend = (e) => {
-    if (x0 == null) return;
-    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
-    if (Math.abs(dx) > 70 && Math.abs(dy) < 50) go(isoDay(addDays(date, dx < 0 ? 1 : -1)), dx < 0 ? 1 : -1);
+  if ($('#pick')) $('#pick').onclick = () => {
+    const rows = [...app.querySelectorAll('#plist .prow')];
+    rows.forEach((r) => r.classList.remove('picked'));
+    const r = rows[Math.floor(Math.random() * rows.length)];
+    r.classList.add('picked'); r.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
   };
-  if (S.pdir && !REDUCED) { sw.classList.add(S.pdir > 0 ? 'from-right' : 'from-left'); S.pdir = 0; }
-}
-
-// ---------- Someday ----------
-function renderSomeday() {
-  const d = S.d, items = d.pitems.filter((it) => !it.day && !it.list_id);
-  const open = sortItems(items.filter((i) => !i.done)), done = items.filter((i) => i.done && !S.phideDone);
-  const drag = S.psort === 'manual' && S.preorder;
-  app.innerHTML = `
-    <div class="glow"></div>
-    ${modeSwitch('plan')}${pnav('someday')}
-    <div class="dayhead"><div><div class="muted small daymonth">Irgendwann</div><div class="bigday">Someday</div></div>
-      <button class="x tool ${S.preorder ? 'on' : ''}" id="preorder" aria-label="Ziehen zum Sortieren">${icon('grip', 20)}</button></div>
-    <div style="height:10px"></div>
-    ${open.length || done.length ? `<div class="card list" id="plist">${open.map((it) => pRow(it, { someday: true, drag })).join('')}${done.map((it) => pRow(it, { someday: true })).join('')}</div>`
-      : `<div class="empty">${icon('clock', 28)}<p>Alles, was „irgendwann mal“ passieren soll.</p></div>`}
-    ${addBox('Irgendwann mal …')}`;
-  bindModeSwitch(); bindPnav(); bindPRows();
-  $('#preorder').onclick = () => { S.psort = 'manual'; S.preorder = !S.preorder; rerender(); };
-  if (drag && $('#plist')) dragSort($('#plist'), saveOrder);
-  bindAddBox((titles) => titles.map((title, i) => ({ title, day: null, sort: nextSort(items) + i })));
+  bindAddBox((titles) => titles.map((title, i) => ({ title, bucket: k, sort: nextSort(items) + i })));
 }
 
 // ---------- Checklisten ----------
@@ -837,29 +740,29 @@ function renderLists(id) {
   const cur = lists.find((l) => l.id === (id || S.plist)) || lists[0];
   if (cur) S.plist = cur.id;
   const items = cur ? d.pitems.filter((it) => it.list_id === cur.id) : [];
-  const open = sortItems(items.filter((i) => !i.done)), done = items.filter((i) => i.done);
+  const open = items.filter((i) => !i.done).sort(byOrder), done = items.filter((i) => i.done);
   const drag = !!S.preorder;
   app.innerHTML = `
     <div class="glow"></div>
-    ${modeSwitch('plan')}${pnav('lists')}
+    ${modeSwitch('plan')}
+    ${bucketTiles('lists')}
     <div class="chips scroll" style="margin-top:14px">${lists.map((l) => `<button class="chip" data-list="${l.id}" aria-pressed="${l.id === cur?.id}">${esc(l.name)} <span class="muted">${d.pitems.filter((it) => it.list_id === l.id && !it.done).length}</span></button>`).join('')}
       <button class="chip" id="newlist">${icon('plus', 14)} Neue Liste</button></div>
     ${cur ? `
-      <div class="dayhead"><div><div class="muted small daymonth">Checkliste · ${done.length}/${items.length}</div><div class="bigday listname">${esc(cur.name)}</div></div>
-        <div class="row" style="gap:6px"><button class="x tool ${drag ? 'on' : ''}" id="preorder" aria-label="Sortieren">${icon('grip', 20)}</button><button class="x tool" id="editlist" aria-label="Liste bearbeiten">${icon('pencil', 19)}</button></div></div>
-      <div class="bar tint-mint" style="margin:10px 0 0"><i style="--w:${items.length ? Math.round((done.length / items.length) * 100) : 0}%"></i></div>
-      <div style="height:12px"></div>
-      ${items.length ? `<div class="card list" id="plist">${open.map((it) => pRow(it, { drag, showDay: true })).join('')}${done.map((it) => pRow(it)).join('')}</div>` : ''}
+      <div class="bhead"><div class="grow"><h2 style="margin:0">${esc(cur.name)}</h2><div class="muted small">${done.length} von ${items.length} erledigt</div></div>
+        <button class="x tool ${drag ? 'on' : ''}" id="preorder" aria-label="Sortieren">${icon('grip', 20)}</button><button class="x tool" id="editlist" aria-label="Liste bearbeiten">${icon('pencil', 19)}</button></div>
+      <div class="bar tint-mint" style="margin:10px 0 12px"><i style="--w:${items.length ? Math.round((done.length / items.length) * 100) : 0}%"></i></div>
+      ${items.length ? `<div class="card list" id="plist">${open.map((it) => pRow(it, drag)).join('')}${done.map((it) => pRow(it)).join('')}</div>` : ''}
       ${addBox('Punkt hinzufügen …')}`
-      : `<div class="empty">${icon('todo', 28)}<p>Noch keine Checkliste.</p></div>`}`;
-  bindModeSwitch(); bindPnav(); bindPRows();
+      : `<div class="empty">${icon('todo', 28)}<p>Noch keine Checkliste – z. B. „Projekt Da Vinci“ oder eine Packliste.</p></div>`}`;
+  bindModeSwitch(); bindPRows();
   app.querySelectorAll('[data-list]').forEach((b) => (b.onclick = () => { location.hash = '#plan/lists/' + b.dataset.list; }));
   $('#newlist').onclick = () => editList(null);
   if (!cur) return;
   $('#editlist').onclick = () => editList(cur);
   $('#preorder').onclick = () => { S.preorder = !S.preorder; rerender(); };
   if (drag && $('#plist')) dragSort($('#plist'), saveOrder);
-  bindAddBox((titles) => titles.map((title, i) => ({ title, list_id: cur.id, day: null, sort: nextSort(items) + i })));
+  bindAddBox((titles) => titles.map((title, i) => ({ title, list_id: cur.id, sort: nextSort(items) + i })));
 }
 function editList(l) {
   dialog(`<h2>${l ? 'Liste bearbeiten' : 'Neue Checkliste'}</h2>
@@ -874,154 +777,31 @@ function editList(l) {
 
 // ---------- Bearbeiten ----------
 function editPItem(it) {
-  const d = S.d, wk = mondayIso(it.day || TODAY());
-  const goals = d.pgoals.filter((g) => g.week === wk || g.id === it.goal_id);
-  const qd = [['Heute', TODAY()], ['Morgen', isoDay(addDays(new Date(), 1))], ['Nächste Woche', isoDay(addDays(new Date(mondayIso(TODAY()) + 'T12:00'), 7))], ['Someday', '']];
+  const d = S.d;
   dialog(`
     <h2>Bearbeiten</h2>
     <textarea name="title" rows="2" required>${esc(it.title)}</textarea>
-    <label>Datum & Uhrzeit</label>
-    <div class="row"><input type="date" name="day" value="${it.day || ''}" class="grow"><input type="time" name="time" value="${fmtTime(it.time)}" style="width:40%"></div>
-    <div class="chips" style="margin-top:8px">${qd.map(([l, v]) => `<button type="button" class="chip" data-qd="${v}">${l}</button>`).join('')}</div>
-    <label>Erinnerung</label>
-    <div class="seg">${[['', 'Keine'], ['0', 'Pünktlich'], ['30', '30 Min'], ['60', '1 Std']].map(([v, l]) => `<button type="button" data-rm="${v}" aria-pressed="${String(it.remind_min ?? '') === v}">${l}</button>`).join('')}</div>
-    <input type="hidden" name="remind" value="${it.remind_min ?? ''}">
-    <label>Farbe</label>
-    <div class="colors"><button type="button" data-col="" aria-pressed="${!it.color}" class="nocol">${icon('x', 14)}</button>${Object.entries(PCOLORS).map(([k, c]) => `<button type="button" data-col="${k}" aria-pressed="${it.color === k}" style="background:${c}"></button>`).join('')}</div>
-    <input type="hidden" name="color" value="${it.color || ''}">
-    <label>Priorität</label>
-    <div class="seg prioseg">${[0, 1, 2, 3].map((n) => `<button type="button" data-pr="${n}" aria-pressed="${it.priority === n}">${n ? prioSvg(n) : '–'}</button>`).join('')}</div>
-    <input type="hidden" name="priority" value="${it.priority}">
-    ${goals.length ? `<label>${icon('target', 13, 'inl')} Wochenziel</label><select name="goal"><option value="">— keins —</option>${goals.map((g) => `<option value="${g.id}" ${g.id === it.goal_id ? 'selected' : ''}>${esc(g.title)}</option>`).join('')}</select>` : ''}
-    ${d.plists.length ? `<label>Checkliste</label><select name="list"><option value="">— keine (Tag/Someday) —</option>${d.plists.map((l) => `<option value="${l.id}" ${l.id === it.list_id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
-    <label>Notiz</label><textarea name="note" rows="2" placeholder="Details …">${esc(it.note || '')}</textarea>
-    ${it.day ? `<a class="btn secondary block" style="margin-top:14px" target="_blank" rel="noopener" href="${esc(calendarLink({ title: it.title, note: it.note, due_date: it.day, due_time: it.time }))}">${icon('cal', 17)} In Google Kalender</a>` : ''}
-    <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
+    <label>Wohin gehört das?</label>
+    <div class="bpick">${BUCKETS.map((b) => `<button type="button" class="tint-${b.tint}" data-bk="${b.k}" aria-pressed="${!it.list_id && it.bucket === b.k}">
+      <span class="bic">${icon(b.ic, 17)}</span><span><b>${b.name}</b><small>${b.sub}</small></span></button>`).join('')}</div>
+    <input type="hidden" name="bucket" value="${it.list_id ? '' : it.bucket}">
+    ${d.plists.length ? `<label>… oder in eine Checkliste</label><select name="list"><option value="">— keine —</option>${d.plists.map((l) => `<option value="${l.id}" ${l.id === it.list_id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
+    <label>Notiz</label><textarea name="note" rows="3" placeholder="Details, Telefonnummer, nächster Schritt …">${esc(it.note || '')}</textarea>
+    <p class="muted small" style="margin:10px 2px 0">Notiert ${daysListed(it) === 0 ? 'heute' : `vor ${pl(daysListed(it), 'Tag', 'Tagen')}`}</p>
+    <div class="row" style="margin-top:14px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
   async (f) => {
-    const day = f.day.value || null, time = day && f.time.value ? f.time.value : null;
-    const remind = time && f.remind.value !== '' ? +f.remind.value : null;
-    const patch = { title: f.title.value.trim(), day, time, remind_min: remind, color: f.color.value || null, priority: +f.priority.value, note: f.note.value.trim() || null,
-      goal_id: f.goal ? f.goal.value || null : it.goal_id, list_id: f.list ? f.list.value || null : it.list_id };
-    if (patch.day !== it.day || patch.time !== it.time || patch.remind_min !== it.remind_min) patch.reminded_at = null;
+    const list = f.list ? f.list.value || null : null;
+    const patch = { title: f.title.value.trim(), note: f.note.value.trim() || null, list_id: list, bucket: f.bucket.value || it.bucket };
     await api.update('planner_items', it.id, patch);
   },
   async () => { await api.remove('planner_items', it.id); },
   (f) => {
-    const pick = (sel, input, attr) => f.querySelectorAll(sel).forEach((b) => (b.onclick = () => { input.value = b.getAttribute(attr); f.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', x === b)); }));
-    pick('[data-rm]', f.remind, 'data-rm'); pick('[data-col]', f.color, 'data-col'); pick('[data-pr]', f.priority, 'data-pr');
-    f.querySelectorAll('[data-qd]').forEach((b) => (b.onclick = () => { f.day.value = b.dataset.qd; if (!f.day.value) f.time.value = ''; }));
+    f.querySelectorAll('[data-bk]').forEach((b) => (b.onclick = () => {
+      f.bucket.value = b.dataset.bk; if (f.list) f.list.value = '';
+      f.querySelectorAll('[data-bk]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    }));
+    if (f.list) f.list.onchange = () => { if (f.list.value) f.querySelectorAll('[data-bk]').forEach((x) => x.setAttribute('aria-pressed', false)); };
   });
-}
-
-// ---------- Routinen ----------
-function renderRoutines() {
-  const d = S.d, mon = mondayIso(TODAY());
-  const week = [...Array(7)].map((_, i) => isoDay(addDays(new Date(mon + 'T12:00'), i)));
-  const list = [...d.proutines].sort((a, b) => a.sort - b.sort);
-  app.innerHTML = `
-    <div class="glow"></div>
-    ${modeSwitch('plan')}${pnav('routines')}
-    <div class="dayhead"><div><div class="muted small daymonth">Wiederkehrend</div><div class="bigday">Routinen</div></div></div>
-    <p class="muted small" style="margin:6px 4px 12px">Routinen erscheinen an ihren Wochentagen automatisch auf deinen Tagesseiten.</p>
-    ${list.length ? `<div class="card list">${list.map((r) => {
-      const due = week.filter((iso) => r.weekdays.includes(wdOf(iso)));
-      const done = due.filter((iso) => d.plog.some((l) => l.routine_id === r.id && l.day === iso)).length;
-      return `<div class="task routine ${r.active ? '' : 'paused'}" data-id="${r.id}" style="${r.color ? `--pc:${PCOLORS[r.color]}` : ''}">
-        <span class="ico-s" style="background:color-mix(in srgb, var(--pc, var(--coral)) 15%, transparent);color:var(--pc, var(--coral))">${icon('repeat', 15)}</span>
-        <div class="grow"><div class="t">${esc(r.title)}</div>
-          <div class="wdays">${WDL.map((w, i) => `<span class="${r.weekdays.includes(i + 1) ? 'on' : ''} ${week[i] <= TODAY() && d.plog.some((l) => l.routine_id === r.id && l.day === week[i]) ? 'done' : ''}">${w}</span>`).join('')}${r.time ? `<em>${fmtTime(r.time)}</em>` : ''}</div></div>
-        <div class="rstat"><b class="num">${done}/${due.length}</b><span>Woche</span></div></div>`; }).join('')}</div>`
-      : `<div class="empty">${icon('repeat', 28)}<p>Noch keine Routinen – z. B. „Blumen gießen“ jeden Montag und Donnerstag.</p></div>`}
-    <button class="secondary block" id="addr" style="margin-top:12px">${icon('plus', 17)} Routine hinzufügen</button>`;
-  bindModeSwitch(); bindPnav();
-  app.querySelectorAll('.routine').forEach((row) => (row.onclick = () => editRoutine(d.proutines.find((r) => r.id === row.dataset.id))));
-  $('#addr').onclick = () => editRoutine(null);
-}
-function editRoutine(r) {
-  const isNew = !r;
-  r = r || { title: '', weekdays: [1, 2, 3, 4, 5, 6, 7], time: null, color: null, priority: 0, active: true };
-  dialog(`
-    <h2>${isNew ? 'Neue Routine' : 'Routine'}</h2>
-    <label>Was?</label><input name="title" value="${esc(r.title)}" required placeholder="z. B. Blumen gießen">
-    <label>An welchen Tagen?</label>
-    <div class="wdpick">${WDL.map((w, i) => `<button type="button" data-wd="${i + 1}" aria-pressed="${r.weekdays.includes(i + 1)}">${w}</button>`).join('')}</div>
-    <div class="chips" style="margin-top:8px"><button type="button" class="chip" data-wset="1,2,3,4,5,6,7">Täglich</button><button type="button" class="chip" data-wset="1,2,3,4,5">Werktags</button><button type="button" class="chip" data-wset="6,7">Wochenende</button></div>
-    <label>Uhrzeit (optional)</label><input type="time" name="time" value="${fmtTime(r.time)}">
-    <label>Farbe</label>
-    <div class="colors"><button type="button" data-col="" aria-pressed="${!r.color}" class="nocol">${icon('x', 14)}</button>${Object.entries(PCOLORS).map(([k, c]) => `<button type="button" data-col="${k}" aria-pressed="${r.color === k}" style="background:${c}"></button>`).join('')}</div>
-    <input type="hidden" name="color" value="${r.color || ''}">
-    <label>Priorität</label>
-    <div class="seg prioseg">${[0, 1, 2, 3].map((n) => `<button type="button" data-pr="${n}" aria-pressed="${r.priority === n}">${n ? prioSvg(n) : '–'}</button>`).join('')}</div>
-    <input type="hidden" name="priority" value="${r.priority}">
-    ${isNew ? '' : `<label class="check"><input type="checkbox" name="active" ${r.active ? 'checked' : ''}> Aktiv</label>`}
-    <div class="row" style="margin-top:18px">${isNew ? '' : '<button type="button" class="danger" data-del>Löschen</button>'}<span class="grow"></span><button value="ok">Speichern</button></div>`,
-  async (f) => {
-    const weekdays = [...f.querySelectorAll('[data-wd][aria-pressed="true"]')].map((b) => +b.dataset.wd);
-    if (!weekdays.length) throw new Error('Mindestens einen Tag wählen');
-    const row = { title: f.title.value.trim(), weekdays, time: f.time.value || null, color: f.color.value || null, priority: +f.priority.value, active: f.active ? f.active.checked : true };
-    if (isNew) await api.insert('planner_routines', [{ ...row, sort: S.d.proutines.length }]); else await api.update('planner_routines', r.id, row);
-  },
-  isNew ? null : async () => { await api.remove('planner_routines', r.id); },
-  (f) => {
-    f.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true')));
-    f.querySelectorAll('[data-wset]').forEach((b) => (b.onclick = () => { const set = b.dataset.wset.split(',').map(Number); f.querySelectorAll('[data-wd]').forEach((x) => x.setAttribute('aria-pressed', set.includes(+x.dataset.wd))); }));
-    const pick = (sel, input, attr) => f.querySelectorAll(sel).forEach((b) => (b.onclick = () => { input.value = b.getAttribute(attr); f.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', x === b)); }));
-    pick('[data-col]', f.color, 'data-col'); pick('[data-pr]', f.priority, 'data-pr');
-  });
-}
-
-// ---------- Ziele & Statistik ----------
-function renderGoals(wk) {
-  const d = S.d, today = TODAY();
-  wk = /^\d{4}-\d\d-\d\d$/.test(wk || '') ? mondayIso(wk) : mondayIso(today);
-  const goals = d.pgoals.filter((g) => g.week === wk);
-  const linked = (g) => d.pitems.filter((it) => it.goal_id === g.id);
-  const kw = isoWeek(new Date(wk + 'T12:00'));
-  // Statistik: letzte 14 Tage
-  const days = [...Array(14)].map((_, i) => isoDay(addDays(new Date(), i - 13)));
-  const doneOn = (iso) => d.pitems.filter((it) => it.done && it.done_at && isoDay(new Date(it.done_at)) === iso).length
-    + d.plog.filter((l) => l.day === iso).length + d.todos.filter((t) => t.done && t.done_by === d.me && t.done_at && isoDay(new Date(t.done_at)) === iso).length;
-  const counts = days.map(doneOn), max = Math.max(1, ...counts);
-  const weekDays = [...Array(7)].map((_, i) => isoDay(addDays(new Date(mondayIso(today) + 'T12:00'), i)));
-  const weekDone = weekDays.reduce((a, iso) => a + doneOn(iso), 0);
-  let streak = 0; for (let i = 13; i >= 0; i--) { if (counts[i] > 0) streak++; else if (i < 13) break; }
-  const rDue = weekDays.filter((iso) => iso <= today).flatMap((iso) => d.proutines.filter((r) => r.active && r.weekdays.includes(wdOf(iso))).map((r) => [r.id, iso]));
-  const rQuote = rDue.length ? Math.round((rDue.filter(([id, iso]) => d.plog.some((l) => l.routine_id === id && l.day === iso)).length / rDue.length) * 100) : null;
-  const shift = (n) => isoDay(addDays(new Date(wk + 'T12:00'), n * 7));
-  app.innerHTML = `
-    <div class="glow"></div>
-    ${modeSwitch('plan')}${pnav('goals')}
-    <div class="dayhead"><div><div class="muted small daymonth">Wochenziele</div><div class="bigday">KW ${kw}</div></div>
-      <div class="row" style="gap:4px"><a class="x tool" href="#plan/goals/${shift(-1)}" aria-label="Vorherige Woche">${icon('back', 20)}</a><a class="x tool flip" href="#plan/goals/${shift(1)}" aria-label="Nächste Woche">${icon('back', 20)}</a></div></div>
-    ${goals.length ? goals.map((g) => { const l = linked(g), dn = l.filter((i) => i.done).length;
-      return `<div class="card goal tint-${g.color || 'violet'}" data-id="${g.id}"><div class="row spread"><b>${icon('target', 16, 'inl')} ${esc(g.title)}</b><span class="num small muted">${dn}/${l.length}</span></div>
-        <div class="bar" style="height:8px"><i style="--w:${l.length ? Math.round((dn / l.length) * 100) : 0}%"></i></div>
-        ${l.length ? `<div class="goalitems">${l.slice(0, 6).map((i) => `<span class="${i.done ? 'done' : ''}">${i.done ? icon('check', 12) : '○'} ${esc(i.title)}</span>`).join('')}</div>` : '<p class="muted small" style="margin:10px 0 0">Ordne Aufgaben im Bearbeiten-Fenster diesem Ziel zu.</p>'}</div>`; }).join('')
-      : `<div class="empty" style="padding:24px 0 8px">${icon('target', 28)}<p>Kein Ziel für diese Woche.</p></div>`}
-    <button class="secondary block" id="addgoal">${icon('plus', 17)} Wochenziel hinzufügen</button>
-    <h2>Statistik</h2>
-    <div class="stats" style="margin-top:0">
-      <div class="card stat tint-violet"><div class="label">${icon('check', 15)} Diese Woche</div><div class="val" data-count="${weekDone}">${weekDone}</div><div class="sub">erledigt</div></div>
-      <div class="card stat tint-coral"><div class="label">${icon('sparkles', 15)} Serie</div><div class="val" data-count="${streak}">${streak}</div><div class="sub">${streak === 1 ? 'Tag' : 'Tage'} am Stück</div></div>
-    </div>
-    <div class="card"><div class="row spread"><b>Erledigt · 14 Tage</b>${rQuote != null ? `<span class="muted small">Routinen diese Woche: <b class="num">${rQuote} %</b></span>` : ''}</div>
-      <div class="cols">${days.map((iso, i) => `<div class="col ${iso === today ? 'today' : ''}"><div class="colbar"><i style="--h:${Math.round((counts[i] / max) * 100)}%"></i></div><span>${counts[i] || ''}</span><em>${WDL[wdOf(iso) - 1].slice(0, 1)}</em></div>`).join('')}</div></div>`;
-  bindModeSwitch(); bindPnav();
-  app.querySelectorAll('.goal').forEach((c) => (c.onclick = () => editGoal(d.pgoals.find((g) => g.id === c.dataset.id), wk)));
-  $('#addgoal').onclick = () => editGoal(null, wk);
-}
-function editGoal(g, wk) {
-  dialog(`<h2>${g ? 'Wochenziel' : 'Neues Wochenziel'}</h2>
-    <label>Ziel</label><input name="title" value="${esc(g?.title || '')}" required placeholder="z. B. Portfolio fertig">
-    <label>Farbe</label><div class="seg">${['violet', 'coral', 'mint', 'sky'].map((c) => `<button type="button" data-gc="${c}" aria-pressed="${(g?.color || 'violet') === c}"><span class="dot" style="background:var(--${c})"></span></button>`).join('')}</div>
-    <input type="hidden" name="color" value="${g?.color || 'violet'}">
-    <div class="row" style="margin-top:18px">${g ? '<button type="button" class="danger" data-del>Löschen</button>' : ''}<span class="grow"></span><button value="ok">Speichern</button></div>`,
-  async (f) => {
-    const row = { title: f.title.value.trim(), color: f.color.value };
-    if (g) await api.update('planner_goals', g.id, row); else await api.insert('planner_goals', [{ ...row, week: wk }]);
-  },
-  g ? async () => { await api.remove('planner_goals', g.id); } : null,
-  (f) => f.querySelectorAll('[data-gc]').forEach((b) => (b.onclick = () => { f.color.value = b.dataset.gc; f.querySelectorAll('[data-gc]').forEach((x) => x.setAttribute('aria-pressed', x === b)); })));
 }
 
 // ------------------------------------------------------------
