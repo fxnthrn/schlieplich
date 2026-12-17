@@ -24,6 +24,8 @@ function supabaseApi() {
     },
     async signIn(email, password) { must(await sb.auth.signInWithPassword({ email, password })); },
     async signOut() { await sb.auth.signOut(); },
+    async email() { return (await sb.auth.getUser()).data.user?.email || ''; },
+    async setPassword(password) { must(await sb.auth.updateUser({ password })); },
 
     async loadAll() {
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
@@ -100,6 +102,7 @@ function demoApi() {
       return ME;
     },
     async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
+    async email() { return 'demo@example.com'; }, async setPassword() {},
     async loadAll() { return structuredClone({ me: ME, ...db }); },
     async insert(table, rows) {
       const out = rows.map((r) => ({ id: uuid(), created_at: new Date().toISOString(), added_by: ME, created_by: ME, ...r }));

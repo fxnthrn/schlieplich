@@ -453,6 +453,14 @@ function renderMore() {
       <label>Farbe</label><input id="mycolor" type="color" value="${esc(d.meM.color)}" style="height:48px;padding:6px">
       <button class="secondary block" id="saveme" style="margin-top:12px">Speichern</button>
     </div>
+    <h2>Passwort ändern</h2>
+    <form id="pwform">
+      <input type="email" name="username" autocomplete="username" value="" hidden>
+      <label style="margin-top:0">Neues Passwort</label>
+      <input type="password" name="pw" autocomplete="new-password" minlength="10" required placeholder="mind. 10 Zeichen">
+      <button class="secondary block" style="margin-top:12px">Passwort speichern</button>
+    </form>
+    <p class="muted small">Gilt auch für Schönes Schrubben (gleicher Account).</p>
     <h2>App installieren</h2>
     <p class="muted small">iPhone: In Safari öffnen → Teilen → „Zum Home-Bildschirm“.</p>
     <button class="danger block" id="logout" style="margin-top:24px">${icon('logout', 17)} Abmelden</button>
@@ -464,6 +472,11 @@ function renderMore() {
     guard(async () => { await setStaple({ name, qty, category: guessCat(name) }, true); await refresh(); rerender(); });
   };
   $('#saveme').onclick = () => guard(async () => { await api.updateMe({ name: $('#myname').value.trim() || d.meM.name, color: $('#mycolor').value }); await refresh(); toast('Gespeichert'); });
+  api.email().then((e) => { const u = $('#pwform [name=username]'); if (u) u.value = e; });
+  $('#pwform').onsubmit = (e) => {
+    e.preventDefault();
+    guard(async () => { await api.setPassword(e.target.pw.value); e.target.reset(); toast('Passwort geändert'); });
+  };
   $('#logout').onclick = async () => { await api.signOut(); location.reload(); };
 }
 
