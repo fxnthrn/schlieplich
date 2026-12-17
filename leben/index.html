@@ -370,7 +370,7 @@ const sb=()=>sbP||=(async()=>{
  return c})();
 const fmtAt=t=>{if(!t)return'';const d=new Date(t);return `${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
 const must=({data,error})=>{if(error)throw error;return data};
-// Gleiche Schnittstelle wie früher die Apps-Script-Funktionen
+// Datenzugriff: ausschließlich Supabase (Tabelle life_plan)
 const call=async(n,...a)=>{
  const c=await sb();
  if(n==='getState'){const r=must(await c.from('life_plan').select('*').eq('id',1).single());return{st:r.st,rev:r.rev,by:r.updated_by||'',at:fmtAt(r.updated_at),me:c.myName}}
