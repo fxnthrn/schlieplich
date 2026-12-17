@@ -147,7 +147,7 @@ const rerender = () => { route.keep = true; route(); };
 function renderLogin() {
   tabs.hidden = true;
   app.innerHTML = `
-    <h1>Schlieplich 🏡</h1>
+    <img src="logo.svg" alt="Schlieplich" class="logo big">
     <p class="muted">Melde dich mit demselben Account an wie bei Schönes Schrubben.</p>
     <form id="login" class="card">
       <label for="em">E-Mail</label><input id="em" type="email" autocomplete="username" required>
@@ -176,6 +176,7 @@ function renderHome() {
   const week = openTodos().filter((t) => t.due_date && t.due_date > TODAY() && t.due_date <= isoDay(addDays(new Date(), 7)));
   app.innerHTML = `
     ${DEMO ? '<div class="banner">Demo-Modus: Daten bleiben nur in diesem Browser.</div>' : ''}
+    <img src="logo.svg" alt="Schlieplich" class="logo">
     <p class="muted small" style="margin:6px 0 0">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     <h1>${hi}, ${esc(d.meM.name)}</h1>
     <div class="hub">

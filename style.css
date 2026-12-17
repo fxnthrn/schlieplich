@@ -194,3 +194,6 @@ dialog .chips { margin-top: 0; }
 #dq { margin-top: 8px; }
 .toast-btn { background: transparent; color: inherit; padding: 0 0 0 10px; font-size: 14px; text-decoration: underline; }
 #toast:has(.toast-btn) { pointer-events: auto; }
+
+.logo { display: block; height: 44px; margin: 4px 0 2px -8px; }
+.logo.big { height: auto; width: min(100%, 340px); margin: 30px auto 10px; }
