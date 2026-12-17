@@ -1,5 +1,6 @@
 import { api, DEMO } from './api.js';
 import { icon } from './icons.js';
+import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -100,6 +101,7 @@ function derive(d) {
   d.byMember = Object.fromEntries(d.members.map((m) => [m.id, m]));
   d.meM = d.byMember[d.me];
   d.other = d.members.find((m) => m.id !== d.me);
+  deriveClean(d);
   return d;
 }
 async function refresh() { S.d = derive(await api.loadAll()); }
@@ -119,7 +121,7 @@ async function boot() {
     return;
   }
   tabs.hidden = false;
-  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', inv: 'box', more: 'more' }[a.dataset.tab], 23));
+  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', clean: 'clean', inv: 'box' }[a.dataset.tab], 23));
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
   let timer;
@@ -135,11 +137,13 @@ async function boot() {
 
 function route() {
   if (S.goto) { const g = S.goto; S.goto = null; route.keep = false; location.hash = '#inv/' + g; return; }
-  const [view, arg] = (location.hash.slice(1) || 'home').split('/');
+  const [view, arg, arg2] = (location.hash.slice(1) || 'home').split('/');
+  const sub = arg;
   const full = !route.keep;
   if (full) $('#toast').classList.remove('show');
   for (const a of tabs.querySelectorAll('a')) a.classList.toggle('active', a.dataset.tab === view);
-  ({ home: renderHome, shop: renderShop, todos: renderTodos, inv: () => renderInv(arg), more: renderMore }[view] || renderHome)();
+    if (view !== 'clean' || sub !== 'room') S.clean = S.clean && view === 'clean' ? S.clean : null;
+  ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), inv: () => renderInv(arg), more: renderMore }[view] || renderHome)();
   animate(full);
   loadPhotos();
   if (full) scrollTo(0, 0);
@@ -205,6 +209,13 @@ function renderLogin() {
 function openTodos() { return S.d.todos.filter((t) => !t.done); }
 function isMine(t) { return !t.assignee || t.assignee === S.d.me; }
 
+function cleanMeta() {
+  const d = S.d, today = TODAY();
+  const mine = d.plans.find((p) => p.member_id === d.me && p.day === today);
+  if (mine?.room_ids.length) return 'Heute geplant: ' + mine.room_ids.map((id) => d.byRoom[id]?.name).filter(Boolean).join(', ');
+  const stale = d.rooms.map((r) => [r, d.lastSession[r.id]]).sort((a, b) => (a[1]?.done_at || '').localeCompare(b[1]?.done_at || ''))[0];
+  return stale ? `Am längsten her: ${stale[0].name} (${ago(stale[1]?.done_at)})` : 'Schönes Schrubben';
+}
 function renderHome() {
   const d = S.d, h = new Date().getHours();
   const hi = h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend';
@@ -260,7 +271,7 @@ function renderHome() {
       ${nav('#shop', 'cart', 'Einkauf', 'Liste und Stammartikel', 'violet')}
       ${nav('#todos', 'todo', 'To-Dos', 'Termine, Wohnung, Reisen …', 'coral')}
       ${nav('#inv', 'box', 'Inventar', placesN ? `${placesN} Orte · ${itemsN} Dinge` : 'Wo ist was?', 'sky')}
-      ${nav('../putzplan/', 'clean', 'Putzen', 'Schönes Schrubben', 'mint')}
+      ${nav('#clean', 'clean', 'Putzen', cleanMeta(), 'mint')}
     </div>`;
   bindTodoRows();
 }
@@ -513,7 +524,8 @@ function editTodo(t) {
 function renderMore() {
   const d = S.d;
   app.innerHTML = `
-    <h1>Mehr</h1>
+    <a class="backlink" href="#home">${icon('back', 18)} Start</a>
+    <h1>Einstellungen</h1>
     <h2>Stammartikel</h2>
     <p class="muted small">Landen mit „Wocheneinkauf hinzufügen“ auf der Liste.</p>
     <div class="card list">
@@ -526,6 +538,9 @@ function renderMore() {
       <label>Farbe</label><input id="mycolor" type="color" value="${esc(d.meM.color)}" style="height:48px;padding:6px">
       <button class="secondary block" id="saveme" style="margin-top:12px">Speichern</button>
     </div>
+    <h2>Benachrichtigungen</h2>
+    <p class="muted small" style="margin:-4px 4px 10px">Sonntags um 18 Uhr: Wann putzt du diese Woche? An geplanten Tagen um 9 Uhr eine Erinnerung.</p>
+    <div id="pushbox"></div>
     <h2>Passwort ändern</h2>
     <form id="pwform">
       <input type="email" name="username" autocomplete="username" value="" hidden>
@@ -545,12 +560,371 @@ function renderMore() {
     guard(async () => { await setStaple({ name, qty, category: guessCat(name) }, true); await refresh(); rerender(); });
   };
   $('#saveme').onclick = () => guard(async () => { await api.updateMe({ name: $('#myname').value.trim() || d.meM.name, color: $('#mycolor').value }); await refresh(); toast('Gespeichert'); });
+  pushBlock().then((h) => { const b = $('#pushbox'); if (!b) return; b.innerHTML = h; $('#push')?.addEventListener('click', togglePush);
+    $('#ptest')?.addEventListener('click', () => guard(async () => { await api.testPush(); toast('Test gesendet – kommt gleich an'); })); });
   api.email().then((e) => { const u = $('#pwform [name=username]'); if (u) u.value = e; });
   $('#pwform').onsubmit = (e) => {
     e.preventDefault();
     guard(async () => { await api.setPassword(e.target.pw.value); e.target.reset(); toast('Passwort geändert'); });
   };
   $('#logout').onclick = async () => { await api.signOut(); location.reload(); };
+}
+
+// ------------------------------------------------------------
+// Putzen (ehemals „Schönes Schrubben“)
+// ------------------------------------------------------------
+const DAY = 864e5;
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const monday = (d) => { const x = startOfDay(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+const pctTxt = (x) => (x == null || isNaN(x) ? '–' : Math.round(x * 100) + ' %');
+const fmtDM = (d) => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+const thor = (s) => (s.due_count ? s.due_done / s.due_count : 1);
+const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+const isDue = (t, last, now = new Date()) => !t.interval_days || !last || (now - new Date(last)) / DAY >= t.interval_days - 0.5;
+const ROOM_IC = [['bad', 'bath'], ['küche', 'kitchen'], ['wohn', 'sofa'], ['schlaf', 'bed'], ['flur', 'door'], ['ganze', 'home']];
+const roomIc = (r) => (ROOM_IC.find(([k]) => r.name.toLowerCase().includes(k)) || [, 'clean'])[1];
+function ago(iso) {
+  if (!iso) return 'noch nie';
+  const days = Math.floor((startOfDay(new Date()) - startOfDay(new Date(iso))) / DAY);
+  return days <= 0 ? 'heute' : days === 1 ? 'gestern' : `vor ${days} Tagen`;
+}
+function deriveClean(d) {
+  d.byRoom = Object.fromEntries(d.rooms.map((r) => [r.id, r]));
+  d.tasksOf = (roomId) => d.tasks.filter((t) => t.room_id === roomId && !t.archived).sort((a, b) => a.sort - b.sort || a.id - b.id);
+  const sessAt = Object.fromEntries(d.sessions.map((s) => [s.id, s.done_at]));
+  d.lastDone = {};
+  for (const st of d.sessionTasks) {
+    const at = sessAt[st.session_id];
+    if (at && (!d.lastDone[st.task_id] || at > d.lastDone[st.task_id])) d.lastDone[st.task_id] = at;
+  }
+  d.lastSession = {};
+  for (const s of d.sessions) if (!d.lastSession[s.room_id] || s.done_at > d.lastSession[s.room_id].done_at) d.lastSession[s.room_id] = s;
+}
+const weekPlans = (mon) => {
+  const days = [...Array(7)].map((_, i) => isoDay(addDays(mon, i)));
+  return S.d.plans.filter((p) => days.includes(p.day)).sort((a, b) => a.day.localeCompare(b.day));
+};
+const cleanNav = (cur) => `<div class="seg" style="margin:10px 0 4px">${[['', 'Räume'], ['plan', 'Planen'], ['stats', 'Statistik'], ['tasks', 'Aufgaben']]
+  .map(([k, l]) => `<button data-cnav="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
+const bindCleanNav = () => app.querySelectorAll('[data-cnav]').forEach((b) => (b.onclick = () => { location.hash = '#clean' + (b.dataset.cnav ? '/' + b.dataset.cnav : ''); }));
+
+function renderClean(sub, arg) {
+  if (sub === 'room') return renderCleanRoom(+arg);
+  if (sub === 'plan') return renderCleanPlan();
+  if (sub === 'stats') return renderCleanStats();
+  if (sub === 'tasks') return renderCleanTasks();
+  return renderCleanHome();
+}
+
+function renderCleanHome() {
+  const d = S.d, today = TODAY();
+  const plans = weekPlans(monday(new Date())).filter((p) => p.day >= today);
+  const myNext = weekPlans(addDays(monday(new Date()), 7)).some((p) => p.member_id === d.me);
+  const card = (r) => {
+    const last = d.lastSession[r.id], tasks = d.tasksOf(r.id);
+    const due = tasks.filter((t) => isDue(t, d.lastDone[t.id])), extra = due.filter((t) => t.interval_days).length;
+    const days = last ? Math.floor((Date.now() - new Date(last.done_at)) / DAY) : null;
+    // Frische: 0 Tage = voll, ab 14 Tagen leer
+    const fresh = days == null ? 0 : Math.max(0.04, 1 - days / 14);
+    const tint = days == null || days >= 10 ? 'coral' : days >= 5 ? 'sky' : 'mint';
+    return `<a class="nav cleanroom tint-${tint}" href="#clean/room/${r.id}"><span class="ico">${icon(roomIc(r), 19)}</span>
+      <span class="grow"><div class="name">${esc(r.name)}</div>
+        <div class="meta">${last ? `${ago(last.done_at)} · ${esc(member(last.member_id)?.name || '?')} · ${pctTxt(thor(last))}` : 'noch nie geputzt'}</div>
+        <div class="bar" style="height:4px;margin-top:8px"><i style="--w:${Math.round(fresh * 100)}%"></i></div></span>
+      <span class="cnt"><b>${due.length}</b><span>${extra ? `<span class="warn">+${extra}</span>` : 'To-dos'}</span></span></a>`;
+  };
+  app.innerHTML = `
+    <div class="glow"></div>
+    <h1>Putzen</h1>
+    ${cleanNav('')}
+    ${new Date().getDay() === 0 && !myNext ? `<a class="card hint-card" href="#clean/plan" style="display:block;color:inherit;text-decoration:none;margin-top:12px"><b>${icon('cal', 16, 'inl')} Es ist Sonntag!</b><div class="muted small">Wann putzt du nächste Woche? Tippe zum Planen.</div></a>` : ''}
+    <h3>Welchen Raum nimmst du dir vor?</h3>
+    <div class="card list">${d.rooms.map(card).join('')}</div>
+    <h2>Diese Woche geplant</h2>
+    <div class="card">
+      ${plans.length ? plans.map((p) => `
+        <div class="row" style="padding:5px 0"><span class="dot" style="background:${esc(member(p.member_id)?.color)}"></span>
+          <span style="width:70px" class="small">${p.day === today ? '<b>Heute</b>' : WD[new Date(p.day + 'T12:00').getDay()] + ' ' + fmtDM(p.day + 'T12:00')}</span>
+          <span class="grow small">${esc(member(p.member_id)?.name)}: ${p.room_ids.map((id) => esc(d.byRoom[id]?.name)).join(', ')}</span></div>`).join('')
+        : '<p class="muted small" style="margin:0">Noch nichts geplant.</p>'}
+      <a href="#clean/plan" class="btn secondary block" style="margin-top:12px;background:var(--bg)">${icon('cal', 17)} Woche planen</a>
+    </div>`;
+  bindCleanNav();
+}
+
+function renderCleanRoom(roomId) {
+  const d = S.d, room = d.byRoom[roomId];
+  if (!room) return renderCleanHome();
+  if (!S.clean || S.clean.roomId !== roomId) S.clean = { roomId, checked: new Set(), who: d.me, date: TODAY() };
+  const c = S.clean, tasks = d.tasksOf(roomId);
+  const due = tasks.filter((t) => isDue(t, d.lastDone[t.id])), extra = tasks.filter((t) => !due.includes(t));
+  const doneDue = due.filter((t) => c.checked.has(t.id)).length;
+  const sections = [...new Set(due.map((t) => t.section || ''))];
+  const p = due.length ? doneDue / due.length : 1;
+  const row = (t, isExtra) => `
+    <div class="task ctask ${c.checked.has(t.id) ? 'done' : ''}" data-id="${t.id}" role="checkbox" aria-checked="${c.checked.has(t.id)}" tabindex="0">
+      <div class="box">${c.checked.has(t.id) ? icon('check') : ''}</div>
+      <div class="grow"><div class="t">${esc(t.title)}</div>${t.interval_days ? `<div class="meta"><span class="pill ${isExtra ? '' : 'due'}">${t.interval_days >= 60 ? 'selten' : 'gelegentlich'}${isExtra ? ' · ' + ago(d.lastDone[t.id]) : ' · fällig'}</span></div>` : ''}</div>
+    </div>`;
+  app.innerHTML = `
+    <div class="glow"></div>
+    <a class="backlink" href="#clean">${icon('back', 18)} Putzen</a>
+    <div class="row spread" style="align-items:flex-end"><h1>${esc(room.name)}</h1><button class="secondary" id="all" style="padding:8px 14px;font-size:14px">${doneDue === due.length && due.length ? 'Keine' : 'Alle'} abhaken</button></div>
+    <div class="row spread small" style="margin-top:10px"><span class="muted">${doneDue} von ${due.length} erledigt</span><b class="num">${pctTxt(p)}</b></div>
+    <div class="bar progress tint-mint" style="height:8px;margin-top:6px"><i style="--w:${Math.round(p * 100)}%"></i></div>
+    ${sections.map((sec) => `${sec ? `<h3>${esc(sec)}</h3>` : '<div style="height:14px"></div>'}
+      <div class="card list">${due.filter((t) => (t.section || '') === sec).map((t) => row(t, false)).join('')}</div>`).join('')}
+    <form id="addf" class="addbar"><input id="addt" placeholder="Neues To-do für ${esc(room.name)} …" maxlength="120"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
+    ${extra.length ? `<details ${extra.some((t) => c.checked.has(t.id)) ? 'open' : ''}><summary>${icon('chev', 16)} Gerade nicht fällig · ${extra.length} · zählt als Bonus</summary>
+      <div class="card list">${extra.map((t) => row(t, true)).join('')}</div></details>` : ''}
+    <div class="savebar">
+      <div class="row">
+        <div class="seg grow">${d.members.map((m) => `<button data-who="${m.id}" aria-pressed="${c.who === m.id}"><span class="dot" style="background:${esc(m.color)}"></span> ${esc(m.name)}</button>`).join('')}</div>
+        <input type="date" id="date" value="${c.date}" max="${TODAY()}" aria-label="Datum">
+      </div>
+      <button class="block" id="save" style="margin-top:10px" ${c.checked.size ? '' : 'disabled'}>${icon('check', 18)} Fertig – speichern</button>
+    </div>`;
+  app.querySelectorAll('.ctask').forEach((el) => {
+    const toggle = () => { const id = +el.dataset.id; c.checked.has(id) ? c.checked.delete(id) : c.checked.add(id); rerender(); };
+    el.onclick = toggle;
+    el.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); } };
+  });
+  $('#all').onclick = () => { const allDone = due.every((t) => c.checked.has(t.id)); due.forEach((t) => (allDone ? c.checked.delete(t.id) : c.checked.add(t.id))); rerender(); };
+  $('#addf').onsubmit = (e) => {
+    e.preventDefault();
+    const title = $('#addt').value.trim(); if (!title) return;
+    guard(async () => {
+      const row = await api.upsertTask({ room_id: roomId, section: null, title, interval_days: null, sort: Math.max(-1, ...tasks.map((t) => t.sort)) + 1, archived: false });
+      if (row?.id) c.checked.add(row.id);
+      await refresh(); rerender(); toast('To-do hinzugefügt');
+    });
+  };
+  app.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { c.who = b.dataset.who; rerender(); }));
+  $('#date').onchange = (e) => { c.date = e.target.value || TODAY(); };
+  $('#save').onclick = async (e) => {
+    e.currentTarget.disabled = true;
+    const at = c.date === TODAY() ? new Date() : new Date(c.date + 'T12:00');
+    const ok = await guard(async () => {
+      await api.saveSession({ room_id: roomId, member_id: c.who, done_at: at.toISOString(), due_count: due.length, due_done: doneDue,
+        extra_done: extra.filter((t) => c.checked.has(t.id)).length }, [...c.checked]);
+      await refresh(); return true;
+    });
+    if (ok) { toast(p >= 1 ? `Perfekt! ${room.name} glänzt ✨` : `${room.name} gespeichert – ${pctTxt(p)} gründlich`); S.clean = null; location.hash = '#clean'; }
+    else $('#save').disabled = false;
+  };
+}
+
+function renderCleanPlan() {
+  const d = S.d, today = TODAY();
+  if (S.planWeek == null) S.planWeek = new Date().getDay() === 0 ? 1 : 0;
+  const mon = addDays(monday(new Date()), S.planWeek * 7);
+  const days = [...Array(7)].map((_, i) => addDays(mon, i)).filter((dt) => isoDay(dt) >= today).map((date) => {
+    const iso = isoDay(date);
+    const mine = d.plans.find((p) => p.member_id === d.me && p.day === iso);
+    const others = d.plans.filter((p) => p.member_id !== d.me && p.day === iso);
+    return `<div class="card day ${iso === today ? 'today' : ''}">
+      <div class="row spread"><b>${WD[date.getDay()]}, ${date.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })}</b>${iso === today ? '<span class="pill due">Heute</span>' : ''}</div>
+      <div class="chips" style="--mine:${esc(d.meM.color)}">${d.rooms.map((r) => `<button class="chip pchip" data-day="${iso}" data-room="${r.id}" aria-pressed="${!!mine?.room_ids.includes(r.id)}">${icon(roomIc(r))} ${esc(r.name)}</button>`).join('')}</div>
+      ${others.map((p) => `<div class="muted small row" style="gap:6px;margin-top:10px"><span class="dot" style="background:${esc(member(p.member_id)?.color)}"></span>${esc(member(p.member_id)?.name)}: ${p.room_ids.map((id) => esc(d.byRoom[id]?.name)).join(', ')}</div>`).join('')}
+    </div>`;
+  }).join('');
+  app.innerHTML = `
+    <div class="glow"></div>
+    <h1>Putzen</h1>
+    ${cleanNav('plan')}
+    <p class="muted small" style="margin:14px 4px">Tippe die Räume an, die du an einem Tag putzen willst.${d.other ? ` ${esc(d.other.name)}s Plan steht darunter.` : ''}</p>
+    <div class="seg" style="margin-bottom:12px"><button data-w="0" aria-pressed="${S.planWeek === 0}">Diese Woche</button><button data-w="1" aria-pressed="${S.planWeek === 1}">Nächste Woche</button></div>
+    ${days}`;
+  bindCleanNav();
+  app.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { S.planWeek = +b.dataset.w; rerender(); }));
+  app.querySelectorAll('.pchip').forEach((b) => (b.onclick = async () => {
+    const day = b.dataset.day, room = +b.dataset.room;
+    let p = d.plans.find((x) => x.member_id === d.me && x.day === day);
+    const ids = new Set(p?.room_ids || []);
+    ids.has(room) ? ids.delete(room) : ids.add(room);
+    const room_ids = [...ids].sort((a, b) => a - b);
+    if (p) p.room_ids = room_ids; else d.plans.push((p = { member_id: d.me, day, room_ids }));
+    if (!room_ids.length) d.plans = d.plans.filter((x) => x !== p);
+    rerender();
+    await guard(() => api.setPlan(d.me, day, room_ids));
+  }));
+}
+
+// ---------- Statistik ----------
+let chartLib; const charts = [];
+const loadChart = () => window.Chart ? Promise.resolve(window.Chart) : (chartLib ||= new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.js';
+  s.onload = () => res(window.Chart); s.onerror = rej; document.head.appendChild(s);
+}));
+function isoWeek(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / DAY + 1) / 7);
+}
+function bucketsFor(range, from) {
+  const monthly = range === '12m' || range === 'all', out = [];
+  let cur = monthly ? new Date(from.getFullYear(), from.getMonth(), 1) : monday(from);
+  while (cur <= new Date()) {
+    const next = monthly ? new Date(cur.getFullYear(), cur.getMonth() + 1, 1) : addDays(cur, 7);
+    out.push({ from: cur, to: next, label: monthly ? cur.toLocaleDateString('de-DE', { month: 'short', year: '2-digit' }) : 'KW ' + isoWeek(cur) });
+    cur = next;
+  }
+  return { monthly, buckets: out };
+}
+function renderCleanStats() {
+  const d = S.d, M = d.members;
+  S.range ||= '3m'; S.shareBy ||= 'sessions';
+  const ranges = { '4w': ['4 Wo.', 28], '3m': ['3 Mon.', 91], '12m': ['12 Mon.', 365], all: ['Alles', null] };
+  const oldest = d.sessions.length ? new Date(d.sessions[d.sessions.length - 1].done_at) : new Date();
+  const from = ranges[S.range][1] ? startOfDay(addDays(new Date(), -ranges[S.range][1] + 1)) : startOfDay(oldest);
+  const ses = d.sessions.filter((s) => new Date(s.done_at) >= from);
+  const per = Object.fromEntries(M.map((m) => {
+    const mine = ses.filter((s) => s.member_id === m.id);
+    return [m.id, { n: mine.length, tasks: mine.reduce((a, s) => a + s.due_done + s.extra_done, 0), thor: avg(mine.map(thor)), perfect: mine.filter((s) => thor(s) >= 1).length, extra: mine.reduce((a, s) => a + s.extra_done, 0) }];
+  }));
+  const key = S.shareBy === 'sessions' ? 'n' : 'tasks', total = M.reduce((a, m) => a + per[m.id][key], 0);
+  const share = (m) => (total ? Math.round((per[m.id][key] / total) * 100) : 0);
+  const legend = `<div class="legend">${M.map((m) => `<span><span class="dot" style="background:${esc(m.color)}"></span>${esc(m.name)}</span>`).join('')}</div>`;
+  app.innerHTML = `
+    <div class="glow"></div>
+    <h1>Putzen</h1>
+    ${cleanNav('stats')}
+    <div class="seg" style="margin:12px 0 14px">${Object.entries(ranges).map(([k, [l]]) => `<button data-r="${k}" aria-pressed="${S.range === k}">${l}</button>`).join('')}</div>
+    ${!ses.length ? '<div class="card muted">In diesem Zeitraum wurde noch nichts geputzt.</div>' : `
+    <div class="card">
+      <div class="row spread"><b>Wer putzt wie viel?</b>
+        <div class="seg" style="width:160px;padding:3px"><button data-share="sessions" aria-pressed="${S.shareBy === 'sessions'}" style="padding:6px">Räume</button><button data-share="tasks" aria-pressed="${S.shareBy === 'tasks'}" style="padding:6px">To-dos</button></div>
+      </div>
+      <div class="split">${M.map((m) => `<div class="bar" style="--tc:${esc(m.color)};flex:${Math.max(share(m), 0.5)};height:14px;margin:0"><i style="--w:100%"></i></div>`).join('')}</div>
+      <div class="row spread">${M.map((m) => `<div><div class="row small" style="gap:6px"><span class="dot" style="background:${esc(m.color)}"></span><b>${esc(m.name)}</b></div>
+        <div class="bignum"><span data-count="${share(m)}">${share(m)}</span> %</div><div class="muted small">${per[m.id][key]} ${key === 'n' ? 'Räume' : 'To-dos'}</div></div>`).join('')}</div>
+    </div>
+    <div class="stats" style="margin-top:0">${M.map((m) => `<div class="card stat" style="--tc:${esc(m.color)};--ts:color-mix(in srgb, ${esc(m.color)} 14%, transparent)">
+      <div class="label"><span class="dot" style="background:${esc(m.color)}"></span> Gründlichkeit ${esc(m.name)}</div>
+      <div class="val"><span data-count="${per[m.id].thor == null ? 0 : Math.round(per[m.id].thor * 100)}">${pctTxt(per[m.id].thor).replace(' %', '')}</span><small> %</small></div>
+      <div class="sub">${per[m.id].perfect}× alles erledigt${per[m.id].extra ? ` · ${per[m.id].extra} Extras` : ''}</div></div>`).join('')}</div>
+    <h2>Geputzte Räume im Verlauf</h2><div class="card">${legend}<div class="chart-box"><canvas id="c1"></canvas></div></div>
+    <h2>Gründlichkeit im Verlauf</h2><div class="card">${legend}<div class="chart-box"><canvas id="c2"></canvas></div></div>
+    <h2>Nach Raum</h2><div class="card">${legend}<div class="chart-box tall"><canvas id="c3"></canvas></div></div>`}
+    <h2>Letzte Einträge</h2>
+    <div class="card list">${d.sessions.slice(0, 25).map((s) => `
+      <div class="task-edit"><span class="dot" style="background:${esc(member(s.member_id)?.color)}"></span>
+        <span class="grow">${esc(d.byRoom[s.room_id]?.name)} <span class="muted small">· ${esc(member(s.member_id)?.name)} · ${fmtDM(s.done_at)}</span></span>
+        <b class="num small">${pctTxt(thor(s))}</b><button class="x" data-del="${s.id}" aria-label="Eintrag löschen">${icon('x', 16)}</button></div>`).join('') || '<p class="muted small" style="margin:10px 16px">Noch keine Einträge.</p>'}</div>`;
+  bindCleanNav();
+  app.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { S.range = b.dataset.r; rerender(); }));
+  app.querySelectorAll('[data-share]').forEach((b) => (b.onclick = () => { S.shareBy = b.dataset.share; rerender(); }));
+  app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {
+    if (!confirm('Diesen Eintrag wirklich löschen?')) return;
+    guard(async () => { await api.deleteSession(b.dataset.del); await refresh(); rerender(); toast('Gelöscht'); });
+  }));
+  if (ses.length) drawCleanCharts(ses, from, M);
+}
+async function drawCleanCharts(ses, from, M) {
+  const Chart = await guard(loadChart);
+  if (!Chart || !$('#c1')) return;
+  charts.splice(0).forEach((c) => c.destroy());
+  const css = getComputedStyle(document.documentElement);
+  const text = css.getPropertyValue('--muted').trim(), grid = css.getPropertyValue('--line').trim(), surface = css.getPropertyValue('--surface').trim();
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  Chart.defaults.color = text;
+  const d = S.d, { monthly, buckets } = bucketsFor(S.range, from);
+  const inB = (s, b) => { const t = new Date(s.done_at); return t >= b.from && t < b.to; };
+  const labels = buckets.map((b) => b.label);
+  const anim = REDUCED ? false : { duration: 900, easing: 'easeOutQuart' };
+  const base = {
+    responsive: true, maintainAspectRatio: false, animation: anim, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { display: false }, tooltip: { padding: 10, boxPadding: 4, usePointStyle: true } },
+    scales: { x: { grid: { display: false }, border: { color: grid }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: monthly ? 12 : 7 } },
+      y: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { precision: 0, maxTicksLimit: 5 } } },
+  };
+  const counts = M.map((m) => buckets.map((b) => ses.filter((s) => s.member_id === m.id && inB(s, b)).length));
+  const make = (id, cfg) => {
+    // Diagramme erst zeichnen, wenn sie ins Bild scrollen → sie wachsen sichtbar auf
+    const el = $('#' + id); if (!el) return;
+    const io = new IntersectionObserver((es) => { if (es[0].isIntersecting) { io.disconnect(); charts.push(new Chart(el, cfg)); } }, { threshold: 0.2 });
+    io.observe(el);
+  };
+  make('c1', { type: 'bar', data: { labels, datasets: M.map((m, i) => ({ label: m.name, data: counts[i], backgroundColor: m.color, borderColor: surface, borderWidth: { top: 2 }, borderRadius: 5, borderSkipped: false, maxBarThickness: 26 })) },
+    options: { ...base, scales: { x: { ...base.scales.x, stacked: true }, y: { ...base.scales.y, stacked: true } } } });
+  const th = M.map((m) => buckets.map((b) => { const a = avg(ses.filter((s) => s.member_id === m.id && inB(s, b)).map(thor)); return a == null ? null : Math.round(a * 100); }));
+  make('c2', { type: 'line', data: { labels, datasets: M.map((m, i) => ({ label: m.name, data: th[i], borderColor: m.color, backgroundColor: m.color, borderWidth: 2.5, pointRadius: 3.5, pointBorderColor: surface, pointBorderWidth: 2, spanGaps: true, tension: 0.35 })) },
+    options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, beginAtZero: false, suggestedMin: 50, max: 100, ticks: { callback: (v) => v + ' %', maxTicksLimit: 5 } } } } });
+  make('c3', { type: 'bar', data: { labels: d.rooms.map((r) => r.name), datasets: M.map((m) => ({ label: m.name, data: d.rooms.map((r) => ses.filter((s) => s.room_id === r.id && s.member_id === m.id).length), backgroundColor: m.color, borderRadius: 5, borderSkipped: 'start', maxBarThickness: 14, categoryPercentage: 0.7, barPercentage: 0.9 })) },
+    options: { ...base, indexAxis: 'y', interaction: { mode: 'index', intersect: false, axis: 'y' }, scales: { y: { grid: { display: false }, border: { color: grid } }, x: { beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { precision: 0, maxTicksLimit: 5 } } } } });
+}
+
+// ---------- Aufgaben verwalten ----------
+function renderCleanTasks() {
+  const d = S.d;
+  if (!d.byRoom[S.editRoom]) S.editRoom = d.rooms[0]?.id;
+  const tasks = d.tasksOf(S.editRoom);
+  const sections = [...new Set(tasks.map((t) => t.section || ''))];
+  app.innerHTML = `
+    <div class="glow"></div>
+    <h1>Putzen</h1>
+    ${cleanNav('tasks')}
+    <div class="chips scroll" style="margin-top:14px">${d.rooms.map((r) => `<button class="chip" data-er="${r.id}" aria-pressed="${S.editRoom === r.id}">${icon(roomIc(r))} ${esc(r.name)}</button>`).join('')}</div>
+    ${sections.map((sec) => `${sec ? `<h3>${esc(sec)}</h3>` : '<div style="height:14px"></div>'}<div class="card list">${tasks.filter((t) => (t.section || '') === sec).map((t) => `
+      <div class="task-edit" data-edit="${t.id}" style="cursor:pointer"><span class="grow">${esc(t.title)}${t.interval_days ? ` <span class="pill">${t.interval_days >= 60 ? 'selten' : 'gelegentlich'}</span>` : ''}</span>${icon('pencil', 16, 'chev')}</div>`).join('')}</div>`).join('')
+      || '<p class="muted small">Keine To-dos.</p>'}
+    <button class="secondary block" id="add" style="margin-top:12px">${icon('plus', 17)} To-do hinzufügen</button>`;
+  bindCleanNav();
+  app.querySelectorAll('[data-er]').forEach((b) => (b.onclick = () => { S.editRoom = +b.dataset.er; rerender(); }));
+  app.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => editCleanTask(d.tasks.find((t) => t.id === +b.dataset.edit))));
+  $('#add').onclick = () => editCleanTask({ room_id: S.editRoom, section: null, title: '', interval_days: null, sort: (tasks.at(-1)?.sort ?? -1) + 1 });
+}
+function editCleanTask(t) {
+  const d = S.d, sections = [...new Set(d.tasksOf(t.room_id).map((x) => x.section).filter(Boolean))];
+  dialog(`
+    <h2>${t.id ? 'To-do ändern' : 'Neues To-do'}</h2>
+    <p class="muted small" style="margin:0">${esc(d.byRoom[t.room_id]?.name)}</p>
+    <label>Aufgabe</label><input name="title" value="${esc(t.title)}" required>
+    <label>Bereich (optional)</label><input name="section" list="secs" value="${esc(t.section || '')}" placeholder="z. B. Dusche">
+    <datalist id="secs">${sections.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
+    <label>Wie oft?</label><select name="iv">
+      <option value="" ${!t.interval_days ? 'selected' : ''}>Jedes Mal</option>
+      <option value="21" ${t.interval_days && t.interval_days < 60 ? 'selected' : ''}>Gelegentlich (alle ~3 Wochen)</option>
+      <option value="90" ${t.interval_days >= 60 ? 'selected' : ''}>Selten (alle ~3 Monate)</option></select>
+    <div class="row" style="margin-top:18px">${t.id ? '<button type="button" class="danger" data-del>Löschen</button>' : ''}<span class="grow"></span><button value="ok">Speichern</button></div>`,
+  async (f) => {
+    await api.upsertTask({ ...(t.id ? { id: t.id } : {}), room_id: t.room_id, title: f.title.value.trim(), section: f.section.value.trim() || null, interval_days: f.iv.value ? +f.iv.value : null, sort: t.sort, archived: false });
+  },
+  t.id ? async () => { if (!confirm('To-do löschen? Die Statistik bleibt erhalten.')) throw new Error('Abgebrochen'); await api.upsertTask({ id: t.id, archived: true }); } : null);
+}
+
+// ---------- Push-Benachrichtigungen ----------
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+async function pushState() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = reg && (await reg.pushManager.getSubscription());
+  return sub ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off';
+}
+function urlB64ToUint8Array(b64) {
+  const raw = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+async function togglePush() {
+  await guard(async () => {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) { await api.deletePushSub(sub.endpoint); await sub.unsubscribe(); toast('Benachrichtigungen aus'); return; }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('Benachrichtigungen nicht erlaubt');
+    const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(CONFIG.VAPID_PUBLIC_KEY) });
+    await api.savePushSub(s); toast('Benachrichtigungen aktiv 🔔');
+  });
+  rerender();
+}
+async function pushBlock() {
+  const ps = await pushState();
+  return DEMO ? '<p class="muted small">Im Demo-Modus nicht verfügbar.</p>'
+    : isIOS && !standalone ? '<div class="banner">Auf dem iPhone gehen Benachrichtigungen nur, wenn die App auf dem Home-Bildschirm liegt: Safari → Teilen → „Zum Home-Bildschirm“, dann von dort öffnen.</div>'
+    : ps === 'unsupported' ? '<p class="muted small">Dieser Browser unterstützt keine Push-Benachrichtigungen.</p>'
+    : ps === 'denied' ? '<p class="muted small">Benachrichtigungen sind blockiert. Erlaube sie in den iPhone-Einstellungen unter Mitteilungen → Schlieplich.</p>'
+    : `<div class="row"><button id="push" class="${ps === 'on' ? 'secondary' : ''} grow">${ps === 'on' ? 'Aktiv – ausschalten' : 'Benachrichtigungen aktivieren'}</button>${ps === 'on' ? '<button id="ptest" class="secondary">Test</button>' : ''}</div>`;
 }
 
 // ------------------------------------------------------------

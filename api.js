@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { SEED_ROOMS, seedTasks } from './seed.js';
 
 // ?demo in der URL oder leere Config = Demo-Modus (Daten nur im Browser)
 export const DEMO = !CONFIG.SUPABASE_URL || new URLSearchParams(location.search).has('demo');
@@ -29,6 +30,25 @@ function supabaseApi() {
 
     async loadAll() {
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
+      // Supabase liefert max. 1000 Zeilen pro Abfrage → seitenweise laden
+      const all = async (make) => {
+        const out = [];
+        for (let from = 0; ; from += 1000) {
+          const page = must(await make().range(from, from + 999));
+          out.push(...page);
+          if (page.length < 1000) return out;
+        }
+      };
+      const since200 = new Date(Date.now() - 200 * 864e5).toISOString();
+      const planSince = new Date(Date.now() - 14 * 864e5).toLocaleDateString('sv-SE');
+      const [rooms, tasks, sessions, recent, plans] = await Promise.all([
+        all(() => sb.from('rooms').select('*').order('sort')),
+        all(() => sb.from('tasks').select('*').order('sort')),
+        all(() => sb.from('sessions').select('*').order('done_at', { ascending: false })),
+        all(() => sb.from('session_tasks').select('session_id, task_id, sessions!inner(done_at)').gte('sessions.done_at', since200).order('session_id').order('task_id')),
+        all(() => sb.from('plans').select('*').gte('day', planSince).order('day')),
+      ]);
+      const sessionTasks = recent.map(({ session_id, task_id }) => ({ session_id, task_id }));
       const [members, shop, staples, catalog, todos, places, items] = await Promise.all([
         sb.from('members').select('*').order('created_at').then(must),
         // offene + in den letzten 30 Tagen abgehakte Artikel
@@ -39,13 +59,35 @@ function supabaseApi() {
         sb.from('inv_places').select('*').order('sort').range(0, 4999).then(must),
         sb.from('inv_items').select('*').range(0, 9999).then(must),
       ]);
-      return { me, members, shop, staples, catalog, todos, places, items };
+      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans };
     },
 
     insert: async (table, rows) => must(await sb.from(table).insert(rows).select()),
     update: async (table, id, patch) => must(await sb.from(table).update(patch).eq('id', id).select().single()),
     remove: async (table, ids) => must(await sb.from(table).delete().in('id', [].concat(ids))),
     async updateMe(patch) { must(await sb.from('members').update(patch).eq('id', me)); },
+    // ----- Putzen -----
+    async saveSession(s, taskIds) {
+      const row = must(await sb.from('sessions').insert(s).select().single());
+      if (taskIds.length) must(await sb.from('session_tasks').insert(taskIds.map((task_id) => ({ session_id: row.id, task_id }))));
+      return row;
+    },
+    async deleteSession(id) { must(await sb.from('sessions').delete().eq('id', id)); },
+    async setPlan(member_id, day, room_ids) {
+      if (!room_ids.length) must(await sb.from('plans').delete().eq('member_id', member_id).eq('day', day));
+      else must(await sb.from('plans').upsert({ member_id, day, room_ids }, { onConflict: 'member_id,day' }));
+    },
+    async upsertTask(t) {
+      const { id, ...rest } = t;
+      if (id) return must(await sb.from('tasks').update(rest).eq('id', id).select().single());
+      return must(await sb.from('tasks').insert(rest).select().single());
+    },
+    async savePushSub(sub) {
+      const j = sub.toJSON();
+      must(await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, member_id: me }));
+    },
+    async deletePushSub(endpoint) { must(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)); },
+    async testPush() { const { data, error } = await sb.functions.invoke('push', { body: { test: true } }); if (error) throw error; return data; },
     async uploadPhoto(path, blob) { must(await sb.storage.from('inventar').upload(path, blob, { contentType: 'image/jpeg', upsert: true })); return path; },
     async removePhoto(path) { must(await sb.storage.from('inventar').remove([path])); },
     async photoUrls(paths) {
@@ -56,7 +98,7 @@ function supabaseApi() {
     // Live-Sync: bei jeder Änderung von Lilly/dir → onChange(table)
     subscribe(onChange) {
       const ch = sb.channel('hub');
-      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items']) {
+      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items', 'sessions', 'plans', 'tasks']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange(t));
       }
       ch.subscribe();
@@ -95,6 +137,23 @@ function demoApi() {
     ].map((t) => ({ id: uuid(), note: null, due_time: null, done: false, created_by: ME, created_at: new Date().toISOString(), ...t })),
     ...demoInv(),
   });
+  function demoClean() {
+    const rooms = SEED_ROOMS.map((r, i) => ({ id: r.id, name: r.name, icon: r.icon, sort: i }));
+    const tasks = seedTasks(), sessions = [], sessionTasks = [], lastDone = {};
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const due = (t, at) => !t.interval_days || !lastDone[t.id] || (at - new Date(lastDone[t.id])) / 864e5 >= t.interval_days - 0.5;
+    for (let d = 120; d >= 1; d--) for (const r of rooms) {
+      if (rnd() > 0.2) continue;
+      const who = rnd() < 0.56 ? ME : OTHER, at = new Date(Date.now() - d * 864e5); at.setHours(10 + Math.floor(rnd() * 9), 0, 0, 0);
+      const rt = tasks.filter((t) => t.room_id === r.id), dueT = rt.filter((t) => due(t, at));
+      const done = dueT.filter(() => rnd() < (who === ME ? 0.78 : 0.88)), extras = rt.filter((t) => !dueT.includes(t) && rnd() < 0.05);
+      const id = 's' + sessions.length;
+      [...done, ...extras].forEach((t) => { sessionTasks.push({ session_id: id, task_id: t.id }); lastDone[t.id] = at.toISOString(); });
+      sessions.push({ id, room_id: r.id, member_id: who, done_at: at.toISOString(), due_count: dueT.length, due_done: done.length, extra_done: extras.length });
+    }
+    sessions.reverse();
+    return { rooms, tasks, sessions, sessionTasks, plans: [] };
+  }
   function demoInv() {
     const places = [], items = [];
     const P = (name, kind, parent_id = null, note = null) => { const p = { id: uuid(), name, kind, parent_id, note, photo_path: null, sort: places.length }; places.push(p); return p.id; };
@@ -121,6 +180,7 @@ function demoApi() {
       try { db = JSON.parse(localStorage.getItem(KEY)); } catch {}
       if (!db) { db = fresh(); db.shop.forEach(learn); save(); }
       if (!db.places) Object.assign(db, { places: [], items: [] });
+      if (!db.rooms) { Object.assign(db, demoClean()); save(); }
       return ME;
     },
     async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
@@ -141,6 +201,11 @@ function demoApi() {
     async updateMe(patch) { Object.assign(db.members[0], patch); save(); },
     async uploadPhoto(path, blob) { return await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); }); },
     async removePhoto() {},
+    async saveSession(s, taskIds) { const row = { id: 's' + Date.now(), ...s }; db.sessions.unshift(row); taskIds.forEach((task_id) => db.sessionTasks.push({ session_id: row.id, task_id })); save(); return row; },
+    async deleteSession(id) { db.sessions = db.sessions.filter((s) => s.id !== id); save(); },
+    async setPlan(member_id, day, room_ids) { db.plans = db.plans.filter((p) => !(p.member_id === member_id && p.day === day)); if (room_ids.length) db.plans.push({ id: member_id + day, member_id, day, room_ids }); save(); },
+    async upsertTask(t) { let row; if (t.id) row = Object.assign(db.tasks.find((x) => x.id === t.id), t); else db.tasks.push((row = { ...t, id: Math.max(0, ...db.tasks.map((x) => x.id)) + 1 })); save(); return row; },
+    async savePushSub() {}, async deletePushSub() {}, async testPush() { throw new Error('Im Demo-Modus gibt es keine Push-Benachrichtigungen.'); },
     async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
     subscribe() {},
   };
