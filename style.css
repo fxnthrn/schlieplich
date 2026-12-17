@@ -327,3 +327,17 @@ button:active, .btn:active, a.card:active, .chip:active { transform: scale(.96);
 @keyframes micpulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--coral) 25%, transparent); } }
 #preview:empty { display: none; }
 #preview .chip { background: var(--bg); font-size: 13px; padding: 6px 11px; }
+
+/* Grundriss passt auf einen Bildschirm */
+.invhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.invhead h1 { font-size: 28px; margin: 2px 0 0; }
+#planbox .plan { height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--tabs-h) - 158px); min-height: 380px; width: 100%; margin-top: 12px; }
+#planbox.searching .plan { height: auto; max-height: 60dvh; }
+.plan .room rect { stroke-width: 10; }
+.plan .furn rect { stroke-width: 6; }
+
+/* Kein seitliches Wackeln: nichts darf breiter als der Bildschirm sein */
+html, body { overflow-x: hidden; overscroll-behavior-x: none; }
+html { overscroll-behavior-y: none; }
+#app { overflow-x: clip; }
+.glow { max-width: 100%; }

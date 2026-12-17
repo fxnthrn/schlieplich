@@ -615,7 +615,7 @@ function floorPlan(I, opts = {}) {
   const rooms = (I.kids.root || []).filter((r) => r.plan?.rects);
   if (!rooms.length) return '';
   const all = rooms.flatMap((r) => r.plan.rects);
-  const pad = 24;
+  const pad = 8;
   const x0 = Math.min(...all.map((r) => r[0])) - pad, y0 = Math.min(...all.map((r) => r[1])) - pad;
   const x1 = Math.max(...all.map((r) => r[0] + r[2])) + pad, y1 = Math.max(...all.map((r) => r[1] + r[3])) + pad;
   const hit = opts.hit || new Set();
@@ -640,7 +640,7 @@ function floorPlan(I, opts = {}) {
   }).join('');
   const furn = rooms.flatMap((r) => (I.kids[r.id] || []).filter((f) => f.plan?.rect).map((f) => {
     const [x, y, w, h] = f.plan.rect, c = I.count(f.id), vertical = h > w * 1.5;
-    const cx = x + w / 2, cy = y + h / 2, fs = Math.min(40, (vertical ? h : w) / Math.max(4, f.name.length * 0.62));
+    const cx = x + w / 2, cy = y + h / 2, fs = Math.min(32, (vertical ? h : w) / Math.max(4, f.name.length * 0.66));
     return `<a href="#inv/${f.id}" class="furn ${hit.has(f.id) ? 'hit' : ''}" style="--i:${n++}">
       <rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${h - 12}" rx="16" />
       <text x="${cx}" y="${cy}" font-size="${fs}" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ''} dominant-baseline="central" text-anchor="middle">${esc(f.name)}</text>
@@ -656,11 +656,10 @@ function renderInvHome() {
   const unplanned = rooms.filter((r) => !r.plan?.rects);
   app.innerHTML = `
     <div class="glow"></div>
-    <h1>Inventar</h1>
+    <div class="invhead"><h1>Inventar</h1><span class="muted small">${pl(S.d.items.length, 'Ding', 'Dinge')} erfasst</span></div>
     <div class="searchbar">${icon('search', 19)}<input id="iq" type="search" placeholder="Wo ist …? z. B. Lichterkette" autocomplete="off" value="${esc(S.invQ || '')}"></div>
     <div id="ires"></div>
     <div id="planbox">${floorPlan(I)}</div>
-    <p class="muted small" style="margin:8px 4px 0;text-align:center">Tippe auf einen Schrank · ${pl(S.d.items.length, 'Ding', 'Dinge')} erfasst</p>
     <h2>Räume</h2>
     <div class="card list">${rooms.map((r, k) => `
       <a class="nav tint-${TINTS[k % 4]}" href="#inv/${r.id}"><span class="ico">${icon(placeIcon(r), 19)}</span>
@@ -752,7 +751,7 @@ function roomMini(I, r) {
   const k = (I.kids.root || []).indexOf(r);
   const furn = (I.kids[r.id] || []).filter((f) => f.plan?.rect).map((f, n) => {
     const [x, y, w, h] = f.plan.rect, vertical = h > w * 1.5, cx = x + w / 2, cy = y + h / 2;
-    const fs = Math.min(40, (vertical ? h : w) / Math.max(4, f.name.length * 0.62));
+    const fs = Math.min(32, (vertical ? h : w) / Math.max(4, f.name.length * 0.66));
     return `<a href="#inv/${f.id}" class="furn" style="--i:${n}"><rect x="${x + 6}" y="${y + 6}" width="${w - 12}" height="${h - 12}" rx="16" />
       <text x="${cx}" y="${cy}" font-size="${fs}" ${vertical ? `transform="rotate(-90 ${cx} ${cy})"` : ''} dominant-baseline="central" text-anchor="middle">${esc(f.name)}</text></a>`;
   }).join('');
