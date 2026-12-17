@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION = '14';
+const VERSION='15';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App

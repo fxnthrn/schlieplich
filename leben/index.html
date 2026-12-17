@@ -108,9 +108,60 @@ header p{color:var(--mute);margin:8px 0 0;max-width:62ch}
 .detail h2{font-size:22px}
 .detail p{margin:6px 0 0;max-width:70ch}
 </style>
+<style>
+.vbar{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+.seg3{display:inline-flex;background:var(--bg);border-radius:999px;padding:3px;gap:2px}
+.seg3 button{border:0;background:none;border-radius:999px;padding:7px 14px;font-size:14px;font-weight:650;color:var(--mute);cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:6px}
+.seg3 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg3 svg{width:16px;height:16px}
+.lchips{display:flex;gap:6px;overflow-x:auto;padding:0 16px 12px;scrollbar-width:none;touch-action:pan-x}
+.lchips::-webkit-scrollbar{display:none}
+.lchips button{flex:none;display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--rule);background:var(--bg);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:34px}
+.lchips button i{width:8px;height:8px;border-radius:50%}
+.lchips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tl{padding:0 16px 10px}
+.tl h3.yr{font-size:30px;margin:18px 0 2px}
+.tl h4{font-size:13px;font-weight:700;color:var(--mute);margin:12px 0 4px 26px}
+.tl h4.now{color:var(--red)}
+.ev{position:relative;margin:0 0 0 8px!important;border-top:0!important;border-bottom:0!important;background:none!important;text-align:left;padding:0 0 4px 18px;border-left:2px solid var(--rule)}
+.ev summary{list-style:none;cursor:pointer;font-weight:400;min-height:0;padding:8px 12px!important;align-items:flex-start;text-align:left;font-size:16px!important;border-radius:14px;display:flex;flex-direction:column}
+.ev summary::-webkit-details-marker{display:none}
+.ev .dot{position:absolute;left:-7px;top:14px;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px var(--soft)}
+.ev .t{font-weight:650;line-height:1.3}
+.ev small{color:var(--mute);font-size:13px;font-weight:500;margin-top:1px}
+.ev.tm summary{background:color-mix(in srgb,var(--c) 15%,var(--bg))}
+.ev.tm .dot{border-radius:3px;transform:rotate(45deg)}
+.ev.gs .dot{background:var(--soft);border:2.5px solid var(--c)}
+.ev[open] summary{background:var(--bg)}
+.ev p{margin:0 12px 8px;padding:10px 12px;font-size:14px;background:var(--bg);border-radius:0 0 14px 14px;margin-top:-6px}
+.ev p em{display:block;color:var(--mute);font-style:normal;font-size:13px;margin-top:4px}
+.morepast{display:block;margin:6px 0 4px 26px;border:0;background:none;color:var(--blue);font-weight:650;cursor:pointer;padding:6px 0}
+.yq{display:grid;grid-template-columns:44px repeat(4,minmax(0,1fr));gap:6px;padding:0 16px 8px}
+.yq>span{font-size:12px;color:var(--mute);text-align:center}
+.yq>b{align-self:center;font-weight:740;font-size:15px}
+.qc{position:relative;min-height:62px;border:2px solid transparent;background:var(--bg);border-radius:12px;padding:8px 7px;display:flex;flex-direction:column;justify-content:center;gap:3px;cursor:pointer}
+.qc i{display:block;height:5px;border-radius:3px}
+.qc em{position:absolute;top:-6px;right:-5px;font-style:normal;font-size:11px;font-weight:750;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--ink);color:var(--bg);text-align:center;padding:0 4px}
+.qc.cur{border-color:var(--red)}
+.qc.sel{border-color:var(--ink)}
+.qc.past{opacity:.4}
+.qdet{padding:8px 16px 6px}
+.qdet h4{font-size:18px;font-weight:740;margin:4px 0 8px;letter-spacing:-.02em}
+.qdet .ev{border-left:0!important;padding-left:8px;margin-left:0!important}
+.qdet .ev .dot{left:-2px}
+@media (orientation:landscape) and (max-height:500px){.vbar{padding-top:8px}.lane{min-height:62px}.track{min-height:62px}.bar{top:16px}.stop{top:13px}}
+</style>
 <section class="board">
- <div class="scroll"><div class="grid" id="grid"></div></div>
- <p class="hint wrap">Schraffiert = Annahme. Die Facharzt-Linie, Bewerbung, Umzug und Unterbrechungen kommen aus dem Rechner unten. Antippen für Details.</p>
+ <div class="vbar"><div class="seg3" role="group" aria-label="Ansicht">
+  <button data-lv="liste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Zeitstrahl</button>
+  <button data-lv="jahre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Jahre</button>
+  <button data-lv="gantt"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h9M7 12h12M5 18h8"/></svg>Gantt</button>
+ </div></div>
+ <div class="lchips" id="lchips"></div>
+ <div id="vListe"></div>
+ <div id="vJahre" hidden></div>
+ <div class="scroll" id="vGantt" hidden><div class="grid" id="grid"></div></div>
+ <p class="hint wrap" id="vhint"></p>
 </section>
 <section class="wrap detail" id="detail" aria-live="polite">
  <h2>Was hängt woran?</h2>
@@ -485,6 +536,65 @@ const lanes=[
  {id:'fam',name:'Familie',color:'var(--red)'}
 ];
 let items=[];
+/* ---------- Ansichten: Zeitstrahl · Jahre · Gantt ---------- */
+const isLand=()=>matchMedia('(orientation: landscape)').matches;
+const LVK=()=>'lpView-'+(isLand()?'quer':'hoch');
+const lsG=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsS=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const curView=()=>lsG(LVK())||(isLand()||innerWidth>=900?'gantt':'liste');
+let laneF=lsG('lpLane')||'all',planRange=null,lastPlan=null,qSel=null,showPast=false;
+const laneOn=id=>laneF==='all'||laneF===id;
+const MN=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+const mY=d=>MN[d.getMonth()]+' '+d.getFullYear();
+const laneOf=id=>lanes.find(l=>l.id===id);
+const itCol=it=>it.k?KIND[it.k].c:laneOf(it.lane).color;
+function evRow(it){const ms=!!it.stop,end=ms?null:addD(it.b,-1);
+ const when=ms?fd(it.stop):(it.a.getFullYear()===end.getFullYear()&&it.a.getMonth()===end.getMonth()?mY(it.a):`${mY(it.a)} – ${mY(end)}`);
+ return `<details class="ev${ms?' tm':''}${it.guess?' gs':''}" style="--c:${itCol(it)}"><summary><i class="dot"></i><span class="t">${esc(it.label)}</span><small>${esc(laneOf(it.lane).name)} · ${when}</small></summary><p>${esc(it.text)}${it.guess?'<em>Annahme – noch nicht bestätigt.</em>':''}</p></details>`}
+function renderViews(){
+ const v=curView();
+ document.querySelectorAll('[data-lv]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lv===v));
+ $('vListe').hidden=v!=='liste';$('vJahre').hidden=v!=='jahre';$('vGantt').hidden=v!=='gantt';
+ $('lchips').innerHTML=[{id:'all',name:'Alle'},...lanes].map(l=>`<button data-lf="${l.id}" aria-pressed="${laneF===l.id}">${l.color?`<i style="background:${l.color}"></i>`:''}${esc(l.name)}</button>`).join('');
+ $('vhint').textContent=v==='gantt'?'Schraffiert = Annahme. Seitlich wischen, Balken antippen für Details. Quer passt mehr auf den Bildschirm.':v==='jahre'?'Jede Zeile ein Jahr, jede Kachel ein Quartal. Die Zahl zeigt Termine. Antippen für Details.':'Antippen klappt Details auf. Raute = Termin, hohler Punkt = Annahme.';
+ if(v==='liste')renderListe();else if(v==='jahre')renderJahre();
+}
+function renderListe(){
+ const now=new Date(),m0=new Date(now.getFullYear(),now.getMonth(),1);
+ const L=items.map((it,idx)=>({...it,idx,d:it.stop||it.a})).filter(it=>laneOn(it.lane));
+ const run_=L.filter(it=>!it.stop&&it.a<m0&&it.b>=now);
+ const past=L.filter(it=>!run_.includes(it)&&(it.stop?it.stop<m0:it.b<now));
+ const fut=L.filter(it=>!run_.includes(it)&&!past.includes(it)).sort((x,y)=>x.d-y.d||(x.stop?-1:1));
+ let h='';
+ if(past.length)h+=showPast?`<h4>Vorbei</h4>${past.sort((x,y)=>x.d-y.d).map(evRow).join('')}`:`<button class="morepast" data-lp="1">${past.length} frühere ${past.length===1?'Eintrag':'Einträge'} anzeigen</button>`;
+ if(run_.length)h+=`<h4 class="now">Läuft gerade</h4>${run_.map(evRow).join('')}`;
+ let y=null,m=null;
+ for(const it of fut){const d=it.d;
+  if(d.getFullYear()!==y){y=d.getFullYear();h+=`<h3 class="yr">${y}</h3>`;m=null}
+  if(d.getMonth()!==m){m=d.getMonth();const cur=y===now.getFullYear()&&m===now.getMonth();h+=`<h4${cur?' class="now"':''}>${MN[m]}${cur?' · jetzt':''}</h4>`}
+  h+=evRow(it)}
+ $('vListe').innerHTML=`<div class="tl">${h||'<p class="hint">Keine Einträge in diesem Bereich.</p>'}</div>`;
+}
+function renderJahre(){
+ const {s0,N}=planRange,end=addM(s0,N),now=new Date();
+ const L=items.filter(it=>laneOn(it.lane));
+ const inQ=(it,a,b)=>it.stop?(it.stop>=a&&it.stop<b):(it.a<b&&it.b>a);
+ const curQ=`${now.getFullYear()}-${Math.floor(now.getMonth()/3)}`;if(!qSel)qSel=curQ;
+ let h='<div class="yq"><span></span><span>Q1</span><span>Q2</span><span>Q3</span><span>Q4</span>';
+ for(let y=s0.getFullYear();y<=addD(end,-1).getFullYear();y++){h+=`<b>${y}</b>`;
+  for(let q=0;q<4;q++){const a=new Date(y,q*3,1),b=new Date(y,q*3+3,1),key=`${y}-${q}`,its=L.filter(it=>inQ(it,a,b)),ms=its.filter(it=>it.stop).length;
+   const ls=lanes.filter(l=>its.some(it=>!it.stop&&it.lane===l.id));
+   h+=`<button class="qc${key===curQ?' cur':''}${key===qSel?' sel':''}${b<=now?' past':''}" data-q="${key}" aria-label="Q${q+1} ${y}, ${its.length} Einträge">${ls.map(l=>`<i style="background:${l.color}"></i>`).join('')}${ms?`<em>${ms}</em>`:''}</button>`}}
+ const [qy,qq]=qSel.split('-').map(Number),qa=new Date(qy,qq*3,1),qb=new Date(qy,qq*3+3,1);
+ const span=it=>it.stop?0:months(it.a,it.b),sel=L.filter(it=>inQ(it,qa,qb)).sort((x,y)=>(span(x)>24)-(span(y)>24)||(x.stop||x.a)-(y.stop||y.a));
+ $('vJahre').innerHTML=h+`</div><div class="qdet"><h4>${MN[qq*3]} – ${MN[qq*3+2]} ${qy}</h4>${sel.map(evRow).join('')||'<p class="hint">In diesem Quartal ist nichts geplant.</p>'}</div>`;
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-lv],[data-lf],[data-q],[data-lp]');if(!b||!planRange)return;
+ if(b.dataset.lv)lsS(LVK(),b.dataset.lv);
+ else if(b.dataset.lf){laneF=b.dataset.lf;lsS('lpLane',laneF);plan(...lastPlan);return}
+ else if(b.dataset.q)qSel=b.dataset.q;
+ else if(b.dataset.lp)showPast=true;
+ renderViews()});
+matchMedia('(orientation: landscape)').addEventListener('change',()=>planRange&&renderViews());
 function plan(r,pw=[]){
  const s0=new Date(2026,11,1);
  const N=Math.max(49,Math.ceil(months(s0,r.exam))+3);
@@ -537,11 +647,12 @@ function plan(r,pw=[]){
  let head='<div></div>';for(let i=0;i<N;i++){const m=(11+i)%12,y=2026+Math.floor((11+i)/12);head+=`<div class="${m===0?'y':''}">${m===0?y:M[m]}</div>`}
  const g=$('grid');g.style.minWidth=(150+N*34)+'px';
  const t=P(now);
- g.innerHTML=`<div class="months" style="grid-template-columns:150px repeat(${N},minmax(0,1fr))">${head}</div>`+lanes.map(l=>`<div class="lane"><h3>${esc(l.name)}</h3><div class="track">${
+ g.innerHTML=`<div class="months" style="grid-template-columns:150px repeat(${N},minmax(0,1fr))">${head}</div>`+lanes.filter(l=>laneOn(l.id)).map((l,li)=>`<div class="lane"><h3>${esc(l.name)}</h3><div class="track">${
  items.map((it,k)=>{if(it.lane!==l.id)return'';const c=it.k?KIND[it.k].c:l.color,dk=it.k?KIND[it.k].dark:l.id==='fin';
  return it.stop?`<button class="stop" data-k="${k}" style="left:${P(it.stop)}%;border-color:${c}" aria-label="${esc(it.label)}"><b>${esc(it.label)}</b></button>`
  :`<button class="bar${it.guess?' guess':''}${dk?' dark':''}" data-k="${k}" style="left:${P(it.a)}%;width:calc(${P(it.b)-P(it.a)}% - 3px);background-color:${c}">${esc(it.label)}</button>`}).join('')
- }<div class="today" style="left:${t}%">${l===lanes[0]?'<span>Heute</span>':''}</div></div></div>`).join('');
+ }<div class="today" style="left:${t}%">${li===0?'<span>Heute</span>':''}</div></div></div>`).join('');
+ planRange={s0,N};lastPlan=[r,pw];renderViews();
  $('key').innerHTML=lanes.map(l=>`<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join('');
 
  const ch=[
