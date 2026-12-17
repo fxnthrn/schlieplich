@@ -49,6 +49,14 @@ function supabaseApi() {
         all(() => sb.from('plans').select('*').gte('day', planSince).order('day')),
       ]);
       const sessionTasks = recent.map(({ session_id, task_id }) => ({ session_id, task_id }));
+      const since60 = new Date(Date.now() - 60 * 864e5);
+      const [pitems, plists, proutines, plog, pgoals] = await Promise.all([
+        all(() => sb.from('planner_items').select('*').or(`done.eq.false,done_at.gte.${since60.toISOString()},list_id.not.is.null`).order('sort')),
+        sb.from('planner_lists').select('*').order('sort').then(must),
+        sb.from('planner_routines').select('*').order('sort').then(must),
+        all(() => sb.from('planner_routine_log').select('*').gte('day', since60.toLocaleDateString('sv-SE'))),
+        sb.from('planner_goals').select('*').gte('week', new Date(Date.now() - 90 * 864e5).toLocaleDateString('sv-SE')).order('created_at').then(must),
+      ]);
       const [members, shop, staples, catalog, todos, places, items] = await Promise.all([
         sb.from('members').select('*').order('created_at').then(must),
         // offene + in den letzten 30 Tagen abgehakte Artikel
@@ -59,7 +67,7 @@ function supabaseApi() {
         sb.from('inv_places').select('*').order('sort').range(0, 4999).then(must),
         sb.from('inv_items').select('*').range(0, 9999).then(must),
       ]);
-      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans };
+      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans, pitems, plists, proutines, plog, pgoals };
     },
 
     insert: async (table, rows) => must(await sb.from(table).insert(rows).select()),
@@ -82,6 +90,10 @@ function supabaseApi() {
       if (id) return must(await sb.from('tasks').update(rest).eq('id', id).select().single());
       return must(await sb.from('tasks').insert(rest).select().single());
     },
+    async logRoutine(routine_id, day, done) {
+      if (done) must(await sb.from('planner_routine_log').upsert({ routine_id, day }));
+      else must(await sb.from('planner_routine_log').delete().eq('routine_id', routine_id).eq('day', day));
+    },
     async savePushSub(sub) {
       const j = sub.toJSON();
       must(await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, member_id: me }));
@@ -98,7 +110,7 @@ function supabaseApi() {
     // Live-Sync: bei jeder Änderung von Lilly/dir → onChange(table)
     subscribe(onChange) {
       const ch = sb.channel('hub');
-      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items', 'sessions', 'plans', 'tasks']) {
+      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items', 'sessions', 'plans', 'tasks', 'planner_items', 'planner_lists', 'planner_routines', 'planner_routine_log', 'planner_goals']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange(t));
       }
       ch.subscribe();
@@ -154,6 +166,28 @@ function demoApi() {
     sessions.reverse();
     return { rooms, tasks, sessions, sessionTasks, plans: [] };
   }
+  function demoPlanner() {
+    const now = new Date().toISOString(), d = (o) => today(o);
+    const it = (title, day, extra = {}) => ({ id: uuid(), owner: ME, title, day, time: null, remind_min: null, priority: 0, color: null, sort: Math.random(), done: false, done_at: null, list_id: null, goal_id: null, created_at: now, ...extra });
+    const list = { id: uuid(), owner: ME, name: 'Projekt Da Vinci', sort: 0 };
+    const mon = (() => { const x = new Date(); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.toLocaleDateString('sv-SE'); })();
+    const goal = { id: uuid(), owner: ME, title: 'Portfolio fertig', week: mon, color: 'violet' };
+    return {
+      pitems: [
+        it('Loveable kündigen', d(0), { priority: 3, color: 'red', sort: 1 }), it('Film wegbringen', d(0), { sort: 2, time: '16:00:00' }),
+        it('Website machen', d(0), { sort: 3, goal_id: goal.id }), it('Elba App', d(0), { sort: 4 }), it('Lumix Kamera', d(0), { sort: 5, done: true, done_at: now }),
+        it('Fahrrad-Versicherung kündigen', d(1), { priority: 3, color: 'red' }), it('Weiterbildungsplan', d(1), { priority: 3, color: 'red' }), it('WhatsApp antworten', d(1), { priority: 2 }),
+        it('Steuer-Unterlagen sortieren', d(-2), { priority: 1 }),
+        it('Matratze desinfizieren', null, { created_at: new Date(Date.now() - 40 * 864e5).toISOString() }), it('Laptop verkaufen', null, { priority: 1 }), it('Sauerteig', null),
+        ...['Portfolio erstellen', 'Portfolio an Websites schicken', 'Instagram machen', 'Pinterest'].map((t, i) => it(t, null, { list_id: list.id, sort: i, goal_id: i < 2 ? goal.id : null })),
+      ],
+      plists: [list, { id: uuid(), owner: ME, name: 'Packliste Urlaub', sort: 1 }],
+      proutines: [{ id: uuid(), owner: ME, title: 'Blumen gießen', weekdays: [1, 4], time: null, color: 'green', priority: 0, active: true, sort: 0 },
+        { id: uuid(), owner: ME, title: 'Sport', weekdays: [1, 3, 5], time: '07:00:00', color: 'blue', priority: 2, active: true, sort: 1 },
+        { id: uuid(), owner: ME, title: 'Vitamine nehmen', weekdays: [1, 2, 3, 4, 5, 6, 7], time: null, color: null, priority: 0, active: true, sort: 2 }],
+      plog: [], pgoals: [goal],
+    };
+  }
   function demoInv() {
     const places = [], items = [];
     const P = (name, kind, parent_id = null, note = null) => { const p = { id: uuid(), name, kind, parent_id, note, photo_path: null, sort: places.length }; places.push(p); return p.id; };
@@ -168,7 +202,8 @@ function demoApi() {
   }
   let db;
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
-  const tbl = (t) => ({ shop_items: 'shop', shop_staples: 'staples', shop_catalog: 'catalog', todos: 'todos', inv_places: 'places', inv_items: 'items' })[t];
+  const tbl = (t) => ({ shop_items: 'shop', shop_staples: 'staples', shop_catalog: 'catalog', todos: 'todos', inv_places: 'places', inv_items: 'items',
+    planner_items: 'pitems', planner_lists: 'plists', planner_routines: 'proutines', planner_goals: 'pgoals' })[t];
   const learn = (r) => {
     const key = r.name.trim().toLowerCase();
     const c = db.catalog.find((x) => x.key === key);
@@ -181,6 +216,7 @@ function demoApi() {
       if (!db) { db = fresh(); db.shop.forEach(learn); save(); }
       if (!db.places) Object.assign(db, { places: [], items: [] });
       if (!db.rooms) { Object.assign(db, demoClean()); save(); }
+      if (!db.pitems) { Object.assign(db, demoPlanner()); save(); }
       return ME;
     },
     async signIn() {}, async signOut() { localStorage.removeItem(KEY); },
@@ -205,6 +241,7 @@ function demoApi() {
     async deleteSession(id) { db.sessions = db.sessions.filter((s) => s.id !== id); save(); },
     async setPlan(member_id, day, room_ids) { db.plans = db.plans.filter((p) => !(p.member_id === member_id && p.day === day)); if (room_ids.length) db.plans.push({ id: member_id + day, member_id, day, room_ids }); save(); },
     async upsertTask(t) { let row; if (t.id) row = Object.assign(db.tasks.find((x) => x.id === t.id), t); else db.tasks.push((row = { ...t, id: Math.max(0, ...db.tasks.map((x) => x.id)) + 1 })); save(); return row; },
+    async logRoutine(routine_id, day, done) { db.plog = db.plog.filter((l) => !(l.routine_id === routine_id && l.day === day)); if (done) db.plog.push({ routine_id, day, done_at: new Date().toISOString() }); save(); },
     async savePushSub() {}, async deletePushSub() {}, async testPush() { throw new Error('Im Demo-Modus gibt es keine Push-Benachrichtigungen.'); },
     async photoUrls(paths) { return Object.fromEntries(paths.map((p) => [p, p])); },
     subscribe() {},
