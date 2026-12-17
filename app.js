@@ -3,6 +3,21 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
+const VERSION = '12';
+// Persönliche Farben: frisch, pastellig, aber gut sichtbar
+const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
+// Farbschemata der App
+const THEMES = [
+  ['standard', 'Standard', ['#6b5cff', '#ff7246', '#10b981']],
+  ['pfirsich', 'Pfirsich', ['#f08a6c', '#f6b38f', '#86c5a4']],
+  ['lavendel', 'Lavendel', ['#9b87f5', '#f29bb8', '#7fcfb2']],
+  ['salbei', 'Salbei', ['#5daf8c', '#f2a679', '#8fb7e8']],
+  ['himmel', 'Himmel', ['#5b9cf0', '#ff9f8f', '#6cc8a8']],
+  ['sonne', 'Sonne', ['#eb9a3c', '#f37e6b', '#79c495']],
+  ['rose', 'Rosé', ['#e57fa3', '#f4a988', '#8cc7c0']],
+];
+const applyTheme = (t) => { document.documentElement.dataset.theme = t || 'standard'; try { localStorage.setItem('theme', t || 'standard'); } catch {} };
+try { applyTheme(localStorage.getItem('theme')); } catch {}
 const tabs = document.getElementById('tabs');
 const S = { d: null, todoFilter: 'all', todoCat: null };
 
@@ -104,13 +119,24 @@ function derive(d) {
   deriveClean(d);
   return d;
 }
-async function refresh() { S.d = derive(await api.loadAll()); }
+async function refresh() { S.d = derive(await api.loadAll()); if (S.d.meM?.theme) applyTheme(S.d.meM.theme); }
+
+// Neue Version automatisch laden (z. B. nach Updates, sonst bleibt eine alte App im Cache)
+async function checkVersion() {
+  if (DEMO) return;
+  try {
+    const v = (await (await fetch('version.txt?' + Date.now(), { cache: 'no-store' })).text()).trim();
+    if (v && v !== VERSION) { toast('Neue Version wird geladen …'); setTimeout(() => location.reload(), 600); }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
 
 // ------------------------------------------------------------
 // Start & Routing
 // ------------------------------------------------------------
 async function boot() {
   if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+  checkVersion();
   const uid = await guard(() => api.init());
   if (!uid) return renderLogin();
   await guard(refresh);
@@ -548,9 +574,14 @@ function renderMore() {
     <h2>Mein Profil</h2>
     <div>
       <label style="margin-top:0">Name</label><input id="myname" value="${esc(d.meM.name)}">
-      <label>Farbe</label><input id="mycolor" type="color" value="${esc(d.meM.color)}" style="height:48px;padding:6px">
-      <button class="secondary block" id="saveme" style="margin-top:12px">Speichern</button>
+      <label>Deine Farbe</label>
+      <div class="colors" id="mycolors">${SWATCHES.map((c) => `<button type="button" data-c="${c}" aria-pressed="${d.meM.color === c}" style="background:${c}"></button>`).join('')}</div>
+      <button class="secondary block" id="saveme" style="margin-top:14px">Speichern</button>
     </div>
+    <h2>Farbschema</h2>
+    <p class="muted small" style="margin:-4px 4px 10px">Gilt für dich auf allen Geräten. Hell und dunkel richten sich nach dem iPhone.</p>
+    <div class="themes">${THEMES.map(([k, n, cs]) => `<button type="button" class="theme ${(d.meM.theme || 'standard') === k ? 'sel' : ''}" data-theme="${k}">
+      <span class="tsw">${cs.map((c) => `<i style="background:${c}"></i>`).join('')}</span><b>${n}</b></button>`).join('')}</div>
     <h2>Benachrichtigungen</h2>
     <p class="muted small" style="margin:-4px 4px 10px">Sonntags um 18 Uhr: Wann putzt du diese Woche? An geplanten Tagen um 9 Uhr eine Erinnerung.</p>
     <div id="pushbox"></div>
@@ -572,7 +603,14 @@ function renderMore() {
     const { name, qty } = parseItem($('#st').value); if (!name) return;
     guard(async () => { await setStaple({ name, qty, category: guessCat(name) }, true); await refresh(); rerender(); });
   };
-  $('#saveme').onclick = () => guard(async () => { await api.updateMe({ name: $('#myname').value.trim() || d.meM.name, color: $('#mycolor').value }); await refresh(); toast('Gespeichert'); });
+  let myColor = d.meM.color;
+  app.querySelectorAll('#mycolors [data-c]').forEach((b) => (b.onclick = () => { myColor = b.dataset.c; app.querySelectorAll('#mycolors [data-c]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }));
+  $('#saveme').onclick = () => guard(async () => { await api.updateMe({ name: $('#myname').value.trim() || d.meM.name, color: myColor }); await refresh(); rerender(); toast('Gespeichert'); });
+  app.querySelectorAll('.theme').forEach((b) => (b.onclick = () => guard(async () => {
+    applyTheme(b.dataset.theme); d.meM.theme = b.dataset.theme;
+    app.querySelectorAll('.theme').forEach((x) => x.classList.toggle('sel', x === b));
+    await api.updateMe({ theme: b.dataset.theme });
+  })));
   pushBlock().then((h) => { const b = $('#pushbox'); if (!b) return; b.innerHTML = h; $('#push')?.addEventListener('click', togglePush);
     $('#ptest')?.addEventListener('click', () => guard(async () => { await api.testPush(); toast('Test gesendet – kommt gleich an'); })); });
   api.email().then((e) => { const u = $('#pwform [name=username]'); if (u) u.value = e; });
@@ -605,8 +643,9 @@ const bindModeSwitch = () => app.querySelectorAll('[data-mode]').forEach((b) => 
 
 function renderPlanner(sub, arg) {
   if (sub === 'lists') return renderLists(arg);
-  const k = BK[arg] && sub === 'b' ? arg : ls('pbucket') && BK[ls('pbucket')] ? ls('pbucket') : 'urgent';
-  return renderBucket(k);
+  const saved = ls('pbucket');
+  const k = sub === 'b' && (BK[arg] || arg === 'all') ? arg : saved && (BK[saved] || saved === 'all') ? saved : 'urgent';
+  return k === 'all' ? renderAllBuckets() : renderBucket(k);
 }
 
 function bucketTiles(cur) {
@@ -614,7 +653,8 @@ function bucketTiles(cur) {
     const n = bucketItems(b.k).filter((i) => !i.done).length;
     return `<a class="btile tint-${b.tint} ${cur === b.k ? 'sel' : ''}" href="#plan/b/${b.k}"><span class="bic">${icon(b.ic, 18)}</span>
       <span class="grow"><b>${b.name}</b></span><span class="bn num" data-count="${n}">${n}</span></a>`; }).join('')}
-    <a class="btile listtile ${cur === 'lists' ? 'sel' : ''}" href="#plan/lists"><span class="bic">${icon('todo', 18)}</span><span class="grow"><b>Checklisten</b></span><span class="bn num">${S.d.plists.length}</span></a></div>`;
+    <a class="btile alltile ${cur === 'all' ? 'sel' : ''}" href="#plan/b/all"><span class="bic">${icon('layers', 18)}</span><span class="grow"><b>Alle</b></span><span class="bn num">${S.d.pitems.filter((i) => !i.list_id && !i.done).length}</span></a>
+    <a class="btile listtile ${cur === 'lists' ? 'sel' : ''}" href="#plan/lists"><span class="bic">${icon('todo', 18)}</span><span class="grow"><b>Listen</b></span><span class="bn num">${S.d.plists.length}</span></a></div>`;
 }
 
 function pRow(it, drag) {
@@ -732,6 +772,22 @@ function renderBucket(k) {
     r.classList.add('picked'); r.scrollIntoView({ behavior: REDUCED ? 'auto' : 'smooth', block: 'center' });
   };
   bindAddBox((titles) => titles.map((title, i) => ({ title, bucket: k, sort: nextSort(items) + i })));
+}
+
+// ---------- Alle auf einmal ----------
+function renderAllBuckets() {
+  ls('pbucket', 'all');
+  app.innerHTML = `
+    <div class="glow"></div>
+    ${modeSwitch('plan')}
+    ${bucketTiles('all')}
+    <div class="bhead"><div class="grow"><h2 style="margin:0">Alle To-Dos</h2><div class="muted small">Nach Gewicht sortiert · zum Verschieben antippen</div></div></div>
+    ${BUCKETS.map((b) => {
+      const open = bucketItems(b.k).filter((i) => !i.done).sort(byOrder);
+      return `<h3 class="tint-${b.tint}" style="color:var(--tc)">${icon(b.ic, 14)} ${b.name} <span class="count">${open.length}</span></h3>
+        ${open.length ? `<div class="card list">${open.map((it) => pRow(it)).join('')}</div>` : `<p class="muted small" style="margin:0 4px 8px">Nichts drin.</p>`}`;
+    }).join('')}`;
+  bindModeSwitch(); bindPRows();
 }
 
 // ---------- Checklisten ----------

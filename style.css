@@ -469,7 +469,8 @@ h3 .rdot { width: 8px; height: 8px; border-radius: 50%; background: var(--coral)
 .btile b { font-size: 15px; }
 .btile .bn { font-size: 20px; font-weight: 720; letter-spacing: -.03em; color: var(--tc, var(--muted)); }
 .btile.sel { background: var(--ts, var(--surface-2)); box-shadow: inset 0 0 0 1.5px var(--tc, var(--text)); }
-.btile.listtile { grid-column: 1 / -1; }
+.btile.listtile, .btile.alltile { grid-column: auto; }
+.btile.alltile.sel { box-shadow: inset 0 0 0 1.5px var(--text); }
 .btile.listtile.sel { box-shadow: inset 0 0 0 1.5px var(--text); }
 .bhead { display: flex; align-items: center; gap: 8px; margin: 22px 2px 12px; }
 .bhead h2 { color: var(--tc, var(--text)); }
@@ -487,3 +488,28 @@ h3 .rdot { width: 8px; height: 8px; border-radius: 50%; background: var(--coral)
 .mini > span:last-child { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .easyhint { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--mint-soft); color: var(--mint); font-weight: 600; font-size: 13.5px; text-decoration: none; }
 .easyhint .ic:last-child { margin-left: auto; }
+
+/* ================= Farbschemata ================= */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+.theme { flex-direction: column; gap: 8px; padding: 12px 8px 10px; border-radius: 18px; background: var(--surface); color: var(--text); font-size: 13px; }
+.theme.sel { box-shadow: inset 0 0 0 2px var(--text); }
+.tsw { display: flex; }
+.tsw i { width: 22px; height: 22px; border-radius: 50%; margin-left: -6px; box-shadow: 0 0 0 2px var(--surface); }
+.tsw i:first-child { margin-left: 0; }
+#mycolors button { width: 38px; height: 38px; }
+
+/* Pastell-Themes: Hintergrund ganz leicht getönt, Akzente frisch */
+:root[data-theme="pfirsich"] { --bg: #fffaf6; --surface: #fbefe7; --surface-2: #f4e0d4; --line: #f1e2d8; --violet: #e9785a; --violet-soft: #fde6dd; --coral: #f0a07a; --coral-soft: #fdeee4; --mint: #6fb58f; --mint-soft: #e5f3eb; --sky: #7fb2dd; --sky-soft: #e8f1fa; --heart: #e9785a; }
+:root[data-theme="lavendel"] { --bg: #fbfaff; --surface: #f2effc; --surface-2: #e5e0f7; --line: #e9e5f7; --violet: #8e78f0; --violet-soft: #ece8fd; --coral: #ec8bb0; --coral-soft: #fce9f1; --mint: #5fbf9c; --mint-soft: #e4f5ee; --sky: #75b3e8; --sky-soft: #e7f1fb; --heart: #ec8bb0; }
+:root[data-theme="salbei"] { --bg: #f8fbf8; --surface: #ecf4ee; --surface-2: #dceadf; --line: #e1ece3; --violet: #4d9f7c; --violet-soft: #e0f0e7; --coral: #ec9566; --coral-soft: #fcece2; --mint: #4d9f7c; --mint-soft: #e0f0e7; --sky: #78a6dc; --sky-soft: #e6eef9; --heart: #ec9566; }
+:root[data-theme="himmel"] { --bg: #f7fbff; --surface: #ebf3fc; --surface-2: #dae8f8; --line: #e0ebf7; --violet: #4f8fe8; --violet-soft: #e2edfc; --coral: #fb8f7d; --coral-soft: #feebe7; --mint: #4fb896; --mint-soft: #e2f5ee; --sky: #4f8fe8; --sky-soft: #e2edfc; --heart: #fb8f7d; }
+:root[data-theme="sonne"] { --bg: #fffcf4; --surface: #fbf3df; --surface-2: #f3e6c6; --line: #f2e8cf; --violet: #e08a2c; --violet-soft: #fcefdc; --coral: #ee6f5c; --coral-soft: #fde8e4; --mint: #5fb382; --mint-soft: #e5f4ea; --sky: #69a8dc; --sky-soft: #e6f0fa; --heart: #ee6f5c; }
+:root[data-theme="rose"] { --bg: #fffafb; --surface: #fbeef2; --surface-2: #f3dde4; --line: #f3e3e8; --violet: #d9668f; --violet-soft: #fbe6ee; --coral: #f09a78; --coral-soft: #fdeee6; --mint: #6bb8ae; --mint-soft: #e5f4f2; --sky: #7aa9dd; --sky-soft: #e8f0fa; --heart: #d9668f; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="pfirsich"] { --bg: #000; --surface: #161312; --surface-2: #26201d; --line: #2a2320; --violet: #f59a7f; --violet-soft: rgba(245,154,127,.14); --coral: #f7b896; --coral-soft: rgba(247,184,150,.13); --mint: #8fd0ab; --mint-soft: rgba(143,208,171,.12); --sky: #9cc6ea; --sky-soft: rgba(156,198,234,.12); }
+  :root[data-theme="lavendel"] { --bg: #000; --surface: #141318; --surface-2: #221f2b; --line: #26232e; --violet: #ab9bff; --violet-soft: rgba(171,155,255,.14); --coral: #f5a8c6; --coral-soft: rgba(245,168,198,.13); --mint: #86d8b9; --mint-soft: rgba(134,216,185,.12); --sky: #95c6f2; --sky-soft: rgba(149,198,242,.12); }
+  :root[data-theme="salbei"] { --bg: #000; --surface: #121614; --surface-2: #1d2621; --line: #212a24; --violet: #7cc9a6; --violet-soft: rgba(124,201,166,.14); --coral: #f4ad86; --coral-soft: rgba(244,173,134,.13); --mint: #7cc9a6; --mint-soft: rgba(124,201,166,.12); --sky: #98bde9; --sky-soft: rgba(152,189,233,.12); }
+  :root[data-theme="himmel"] { --bg: #000; --surface: #12151a; --surface-2: #1c222b; --line: #20262f; --violet: #7eb0f5; --violet-soft: rgba(126,176,245,.14); --coral: #ffab9d; --coral-soft: rgba(255,171,157,.13); --mint: #78d1b2; --mint-soft: rgba(120,209,178,.12); --sky: #7eb0f5; --sky-soft: rgba(126,176,245,.12); }
+  :root[data-theme="sonne"] { --bg: #000; --surface: #17150f; --surface-2: #272317; --line: #2b261a; --violet: #f2b05a; --violet-soft: rgba(242,176,90,.14); --coral: #f59180; --coral-soft: rgba(245,145,128,.13); --mint: #86cfa2; --mint-soft: rgba(134,207,162,.12); --sky: #8bbde6; --sky-soft: rgba(139,189,230,.12); }
+  :root[data-theme="rose"] { --bg: #000; --surface: #171214; --surface-2: #271e22; --line: #2b2126; --violet: #ee8fb1; --violet-soft: rgba(238,143,177,.14); --coral: #f6b096; --coral-soft: rgba(246,176,150,.13); --mint: #8fd0c8; --mint-soft: rgba(143,208,200,.12); --sky: #9bbee8; --sky-soft: rgba(155,190,232,.12); }
+}

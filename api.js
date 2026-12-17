@@ -123,7 +123,7 @@ function demoApi() {
   const today = (off = 0) => { const d = new Date(); d.setDate(d.getDate() + off); return d.toLocaleDateString('sv-SE'); };
   const fresh = () => ({
     members: [
-      { id: ME, name: 'Ich', color: '#257de0' },
+      { id: ME, name: 'Ich', color: '#257de0', theme: 'standard' },
       { id: OTHER, name: 'Lilly', color: '#f47230' },
     ],
     shop: [
