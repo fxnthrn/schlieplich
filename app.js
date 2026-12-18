@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='16';
+const VERSION='17';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -616,12 +616,13 @@ function renderMore() {
     <div id="pushbox"></div>
     <h2>Passwort ändern</h2>
     <form id="pwform">
-      <input type="email" name="username" autocomplete="username" value="" hidden>
-      <label style="margin-top:0">Neues Passwort</label>
-      <input type="password" name="pw" autocomplete="new-password" minlength="10" required placeholder="mind. 10 Zeichen">
+      <label style="margin-top:0" for="pwuser">Konto</label>
+      <input id="pwuser" type="email" name="username" autocomplete="username" value="" readonly>
+      <label for="pwnew">Neues Passwort</label>
+      <input id="pwnew" type="password" name="pw" autocomplete="new-password" minlength="10" required placeholder="mind. 10 Zeichen">
       <button class="secondary block" style="margin-top:12px">Passwort speichern</button>
     </form>
-    <p class="muted small">Gilt auch für Schönes Schrubben (gleicher Account).</p>
+    <p class="muted small">Gilt für ganz Schlieplich, auch für Putzen und Lebensplanung. 1Password bietet beim Speichern an, ein neues Passwort zu erzeugen und zu sichern.</p>
     <h2>App installieren</h2>
     <p class="muted small">iPhone: In Safari öffnen → Teilen → „Zum Home-Bildschirm“.</p>
     <button class="danger block" id="logout" style="margin-top:24px">${icon('logout', 17)} Abmelden</button>
@@ -645,7 +646,7 @@ function renderMore() {
   api.email().then((e) => { const u = $('#pwform [name=username]'); if (u) u.value = e; });
   $('#pwform').onsubmit = (e) => {
     e.preventDefault();
-    guard(async () => { await api.setPassword(e.target.pw.value); e.target.reset(); toast('Passwort geändert'); });
+    guard(async () => { await api.setPassword(e.target.pw.value); e.target.pw.value = ''; toast('Passwort geändert'); });
   };
   $('#logout').onclick = async () => { await api.signOut(); location.reload(); };
 }
