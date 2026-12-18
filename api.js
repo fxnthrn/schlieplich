@@ -27,6 +27,7 @@ function supabaseApi() {
     async signOut() { await sb.auth.signOut(); },
     async email() { return (await sb.auth.getUser()).data.user?.email || ''; },
     async setPassword(password) { must(await sb.auth.updateUser({ password })); },
+    async sendReset(email) { must(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     async recover(token_hash) { must(await sb.auth.verifyOtp({ token_hash, type: 'recovery' })); },
 
     async loadAll() {

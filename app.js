@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='18';
+const VERSION='19';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -154,9 +154,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) chec
 async function boot() {
   if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
   checkVersion();
+  const h0 = location.hash;
   const uid = await guard(() => api.init());
-  const rec = location.hash.match(/^#recover=([\w-]+)/);
+  const rec = h0.match(/^#recover=([\w-]+)/);
   if (rec) return renderRecover(rec[1]);
+  if (/type=recovery/.test(h0) && uid) return renderRecover(null);
+  if (/error_code=/.test(h0)) { history.replaceState(null, '', location.pathname); renderLogin('Der Link ist abgelaufen oder wurde schon benutzt. Fordere unten einen neuen an.'); return; }
   if (!uid) return renderLogin();
   await guard(refresh);
   if (!S.d) { app.innerHTML = '<p class="muted">Daten konnten nicht geladen werden.</p><button class="secondary" onclick="location.reload()">Neu laden</button>'; return; }
@@ -235,7 +238,7 @@ const rerender = () => { route.keep = true; route(); };
 async function renderRecover(token) {
   tabs.hidden = true;
   app.innerHTML = `<div style="margin:14vh 0 8px">${wordmark('big')}</div><p class="muted">Link wird geprüft …</p>`;
-  const ok = await guard(async () => { await api.recover(token); return true; });
+  const ok = token ? await guard(async () => { await api.recover(token); return true; }) : true;
   history.replaceState(null, '', location.pathname);
   if (!ok) { app.innerHTML = `<div style="margin:14vh 0 8px">${wordmark('big')}</div><div class="card"><h2>Link ungültig</h2><p class="muted">Der Link ist abgelaufen oder wurde schon benutzt. Lass dir einen neuen geben.</p></div>`; return; }
   const email = await api.email();
@@ -258,7 +261,7 @@ async function renderRecover(token) {
   };
 }
 
-function renderLogin() {
+function renderLogin(note) {
   tabs.hidden = true;
   app.innerHTML = `
     <div style="margin:18vh 0 8px">${wordmark('big')}</div>
@@ -267,7 +270,14 @@ function renderLogin() {
       <label for="em">E-Mail</label><input id="em" type="email" autocomplete="username" required>
       <label for="pw">Passwort</label><input id="pw" type="password" autocomplete="current-password" required>
       <button class="block" style="margin-top:22px">Anmelden</button>
-    </form>`;
+    </form>
+    <button class="ghost block" id="forgot" style="margin-top:10px">Passwort vergessen?</button>
+    <p class="muted small" id="lnote" style="margin-top:10px">${note ? esc(note) : ''}</p>`;
+  $('#forgot').onclick = () => {
+    const em = $('#em').value.trim();
+    if (!em) { $('#lnote').textContent = 'Trag oben zuerst deine E-Mail-Adresse ein.'; $('#em').focus(); return; }
+    guard(async () => { await api.sendReset(em); $('#lnote').textContent = 'Mail ist unterwegs. Öffne den Link darin auf diesem Gerät, dann kannst du ein neues Passwort festlegen.'; });
+  };
   $('#login').onsubmit = async (e) => {
     e.preventDefault();
     const ok = await guard(async () => { await api.signIn(e.target.em.value.trim(), e.target.pw.value); return true; });
