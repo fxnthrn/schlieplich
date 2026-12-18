@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='17';
+const VERSION='18';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -155,6 +155,8 @@ async function boot() {
   if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
   checkVersion();
   const uid = await guard(() => api.init());
+  const rec = location.hash.match(/^#recover=([\w-]+)/);
+  if (rec) return renderRecover(rec[1]);
   if (!uid) return renderLogin();
   await guard(refresh);
   if (!S.d) { app.innerHTML = '<p class="muted">Daten konnten nicht geladen werden.</p><button class="secondary" onclick="location.reload()">Neu laden</button>'; return; }
@@ -230,11 +232,37 @@ const rerender = () => { route.keep = true; route(); };
 // ------------------------------------------------------------
 // Login
 // ------------------------------------------------------------
+async function renderRecover(token) {
+  tabs.hidden = true;
+  app.innerHTML = `<div style="margin:14vh 0 8px">${wordmark('big')}</div><p class="muted">Link wird geprüft …</p>`;
+  const ok = await guard(async () => { await api.recover(token); return true; });
+  history.replaceState(null, '', location.pathname);
+  if (!ok) { app.innerHTML = `<div style="margin:14vh 0 8px">${wordmark('big')}</div><div class="card"><h2>Link ungültig</h2><p class="muted">Der Link ist abgelaufen oder wurde schon benutzt. Lass dir einen neuen geben.</p></div>`; return; }
+  const email = await api.email();
+  app.innerHTML = `
+    <div style="margin:12vh 0 8px">${wordmark('big')}</div>
+    <h2>Neues Passwort festlegen</h2>
+    <p class="muted" style="margin-bottom:18px">Lass 1Password ein Passwort erzeugen und speichere den Login dort, bevor du auf „Speichern“ tippst.</p>
+    <form id="recform">
+      <label for="ru">Konto</label><input id="ru" type="email" name="username" autocomplete="username" value="${esc(email)}" readonly>
+      <label for="rp">Neues Passwort</label><input id="rp" type="password" name="pw" autocomplete="new-password" minlength="10" required>
+      <label for="rp2">Passwort wiederholen</label><input id="rp2" type="password" name="pw2" autocomplete="new-password" minlength="10" required>
+      <p class="small" id="rerr" style="color:var(--danger,#d33);min-height:1.2em;margin:8px 0 0"></p>
+      <button class="block" style="margin-top:12px">Speichern und anmelden</button>
+    </form>`;
+  $('#recform').oninput = () => ($('#rerr').textContent = '');
+  $('#recform').onsubmit = (e) => {
+    e.preventDefault();
+    if (e.target.pw.value !== e.target.pw2.value) { $('#rerr').textContent = 'Die beiden Passwörter sind nicht gleich.'; return; }
+    guard(async () => { await api.setPassword(e.target.pw.value); toast('Passwort gespeichert'); setTimeout(() => location.replace(location.pathname + '#home'), 900); });
+  };
+}
+
 function renderLogin() {
   tabs.hidden = true;
   app.innerHTML = `
     <div style="margin:18vh 0 8px">${wordmark('big')}</div>
-    <p class="muted" style="margin-bottom:28px">Melde dich mit deinem Account von Schönes Schrubben an.</p>
+    <p class="muted" style="margin-bottom:28px">Melde dich mit deinem Schlieplich-Konto an.</p>
     <form id="login">
       <label for="em">E-Mail</label><input id="em" type="email" autocomplete="username" required>
       <label for="pw">Passwort</label><input id="pw" type="password" autocomplete="current-password" required>
@@ -620,6 +648,8 @@ function renderMore() {
       <input id="pwuser" type="email" name="username" autocomplete="username" value="" readonly>
       <label for="pwnew">Neues Passwort</label>
       <input id="pwnew" type="password" name="pw" autocomplete="new-password" minlength="10" required placeholder="mind. 10 Zeichen">
+      <label for="pwnew2">Passwort wiederholen</label>
+      <input id="pwnew2" type="password" name="pw2" autocomplete="new-password" minlength="10" required>
       <button class="secondary block" style="margin-top:12px">Passwort speichern</button>
     </form>
     <p class="muted small">Gilt für ganz Schlieplich, auch für Putzen und Lebensplanung. 1Password bietet beim Speichern an, ein neues Passwort zu erzeugen und zu sichern.</p>
@@ -646,7 +676,8 @@ function renderMore() {
   api.email().then((e) => { const u = $('#pwform [name=username]'); if (u) u.value = e; });
   $('#pwform').onsubmit = (e) => {
     e.preventDefault();
-    guard(async () => { await api.setPassword(e.target.pw.value); e.target.pw.value = ''; toast('Passwort geändert'); });
+    if (e.target.pw.value !== e.target.pw2.value) { toast('Die beiden Passwörter sind nicht gleich.'); return; }
+    guard(async () => { await api.setPassword(e.target.pw.value); e.target.pw.value = e.target.pw2.value = ''; toast('Passwort geändert'); });
   };
   $('#logout').onclick = async () => { await api.signOut(); location.reload(); };
 }
