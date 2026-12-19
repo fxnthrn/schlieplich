@@ -565,3 +565,19 @@ h3 .rdot { width: 8px; height: 8px; border-radius: 50%; background: var(--coral)
   :root { --side-w: 272px; }
   #app > * { max-width: 1240px; }
 }
+
+/* Gewichtung in gemeinsamen To-Dos */
+.btiles.tb { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.btiles.tb .btile { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 10px 9px; border: 0; font: inherit; text-align: left; cursor: pointer; position: relative; }
+.btiles.tb .btile b { font-size: 13px; }
+.btiles.tb .btile .bn { position: absolute; top: 9px; right: 10px; font-size: 18px; }
+.btiles.tb .btile .bic { width: 28px; height: 28px; border-radius: 9px; }
+.grpbar { margin-top: 14px; }
+.seg.mini2 { width: auto; padding: 3px; }
+.seg.mini2 button { padding: 6px 12px; font-size: 13px; min-height: 0; }
+.linkbtn { background: none !important; color: var(--violet) !important; padding: 0 !important; font: inherit; font-weight: 600; box-shadow: none !important; }
+h3.bh { color: var(--tc); display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+h3.bh .ic { align-self: center; }
+h3.bh small { color: var(--muted); font-weight: 500; font-size: 12px; flex-basis: 100%; margin-top: 1px; }
+.meta .bkt { color: var(--tc); display: inline-flex; }
+@media (min-width: 980px) { .btiles.tb .btile { flex-direction: row; align-items: center; padding: 12px 14px; } .btiles.tb .btile .bn { position: static; } .btiles.tb .btile b { font-size: 15px; } }
