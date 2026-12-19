@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='19';
+const VERSION='20';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -171,6 +171,10 @@ async function boot() {
   tabs.hidden = false;
   tabs.querySelector('[data-tab="todos"]').onclick = (e) => { e.preventDefault(); location.hash = ls('todoMode') === 'shared' ? '#todos' : '#plan'; };
   for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', clean: 'clean', inv: 'box' }[a.dataset.tab], 23));
+  // Desktop-Seitenleiste: Marke oben, Lebensplanung + Einstellungen unten (am Handy ausgeblendet)
+  tabs.insertAdjacentHTML('afterbegin', `<a class="side-brand" href="#home" aria-label="Schlieplich">${wordmark()}</a>`);
+  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
+    <a class="side-only side-me" href="#more" data-tab="more"><span class="avatar" style="background:${esc(S.d.meM.color)}">${esc(S.d.meM.name.slice(0, 1).toUpperCase())}</span>${esc(S.d.meM.name)}<small>Einstellungen</small></a>`);
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
   let timer;
@@ -191,6 +195,7 @@ function route() {
   const full = !route.keep;
   if (full) $('#toast').classList.remove('show');
   for (const a of tabs.querySelectorAll('a')) a.classList.toggle('active', a.dataset.tab === (view === 'plan' ? 'todos' : view));
+  app.dataset.view = view;
     if (view !== 'clean' || sub !== 'room') S.clean = S.clean && view === 'clean' ? S.clean : null;
   ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), plan: () => renderPlanner(arg, arg2), inv: () => renderInv(arg), more: renderMore }[view] || renderHome)();
   animate(full);
@@ -351,9 +356,11 @@ function renderHome() {
         <div class="val" data-count="${open.length}">${open.length}</div><div class="sub">${due.length ? `<span class="warn">${due.length} fällig</span>` : 'offen'} · ${doneWeek.length} erledigt</div>
         <div class="bar"><i style="--w:${pct(doneWeek.length, doneWeek.length + open.length)}%"></i></div></a>
     </div>
+    <div class="dcols"><div class="dmain">
     ${myDayCard()}
     ${due.length ? `<h2>Gemeinsam fällig</h2><div class="card list">${due.slice(0, 6).map(todoRow).join('')}</div>` : ''}
     ${week.length ? `<h2>Nächste 7 Tage</h2><div class="card list">${week.slice(0, 5).map(todoRow).join('')}</div>` : ''}
+    </div><div class="dside">
     <h2>Diese Woche</h2>
     <div class="card people">
       ${people.map((p) => `
@@ -372,7 +379,7 @@ function renderHome() {
       ${nav('#inv', 'box', 'Inventar', placesN ? `${placesN} Orte · ${itemsN} Dinge` : 'Wo ist was?', 'sky')}
       ${nav('#clean', 'clean', 'Putzen', cleanMeta(), 'mint')}
       ${nav('leben/', 'route', 'Lebensplanung', lifeMeta(), 'violet')}
-    </div>`;
+    </div></div></div>`;
   bindTodoRows();
 }
 
@@ -397,7 +404,7 @@ function renderShop() {
     </form>
     <div id="sugg" class="chips"></div>
     ${missingStaples.length ? `<button class="secondary block" id="staples" style="margin-top:12px">${icon('repeat', 17)} Wocheneinkauf hinzufügen · ${missingStaples.length}</button>` : ''}
-    ${open.length ? groups.map(([c, l]) => `
+    ${open.length ? '<div class="dgrid">' + groups.map(([c, l]) => `<section class="grp">
       <h3>${esc(c)}</h3>
       <div class="card list">${l.map((i) => `
         <div class="task shop" data-id="${i.id}">
@@ -406,7 +413,7 @@ function renderShop() {
           ${i.added_by && i.added_by !== d.me ? `<span class="dot" style="background:${esc(member(i.added_by)?.color)}" title="von ${esc(nameOf(i.added_by))}"></span>` : ''}
           <button class="x edit" aria-label="Bearbeiten">${icon('dots', 18)}</button>
         </div>`).join('')}
-      </div>`).join('') : `<div class="empty">${icon('cart', 32)}<p>Die Liste ist leer.</p></div>`}
+      </div></section>`).join('') + '</div>' : `<div class="empty">${icon('cart', 32)}<p>Die Liste ist leer.</p></div>`}
     ${quick.length ? `<h3>Oft gekauft</h3><div class="chips">${quick.map((c) => `<button class="chip" data-quick="${esc(c.name)}">${icon('plus', 14)} ${esc(c.name)}</button>`).join('')}</div>` : ''}
     ${done.length ? `<details ${S.showDone ? 'open' : ''} id="donebox"><summary>${icon('chev', 16)} Im Wagen · ${done.length}</summary>
       <div class="card list">${done.slice(0, 40).map((i) => `
@@ -564,7 +571,7 @@ function renderTodos() {
     <div class="seg" style="margin-top:12px">${seg.map(([k, l]) => `<button data-f="${k}" aria-pressed="${f === k}" ${k === 'private' ? 'aria-label="Privat" style="flex:.55"' : ''}>${l}</button>`).join('')}</div>
     <div class="chips scroll">${TODO_CATS.map(([c, i]) => `<button class="chip" data-c="${esc(c)}" aria-pressed="${S.todoCat === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
     ${f === 'private' ? `<p class="muted small" style="margin:14px 4px 0">${icon('lock', 13, 'inl')} Nur du siehst diese To-Dos.</p>` : ''}
-    ${buckets.length ? buckets.map(([h, l]) => `<h3 class="${h === 'Überfällig' ? 'warn' : ''}">${h}</h3><div class="card list">${l.map(todoRow).join('')}</div>`).join('')
+    ${buckets.length ? '<div class="dgrid">' + buckets.map(([h, l]) => `<section class="grp"><h3 class="${h === 'Überfällig' ? 'warn' : ''}">${h}</h3><div class="card list">${l.map(todoRow).join('')}</div></section>`).join('') + '</div>'
       : `<div class="empty">${icon('check', 32)}<p>Nichts offen${f !== 'all' || S.todoCat ? ' in diesem Filter' : ''}.</p></div>`}
     ${done.length ? `<details><summary>${icon('chev', 16)} Erledigt · ${done.length}</summary><div class="card list">${done.slice(0, 30).map(todoRow).join('')}</div></details>` : ''}`;
 
