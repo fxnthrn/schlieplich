@@ -1,4 +1,4 @@
-import { PACK_CATS } from './pack-catalog.js';
+import { PACK_CATS, PACK_EMOJI } from './pack-catalog.js';
 import { CONFIG } from './config.js';
 import { SEED_ROOMS, seedTasks } from './seed.js';
 
@@ -211,7 +211,7 @@ function demoApi() {
       if (!db) { db = fresh(); db.shop.forEach(learn); save(); }
       if (!db.places) Object.assign(db, { places: [], items: [] });
       if (!db.rooms) { Object.assign(db, demoClean()); save(); }
-      if (!db.packCat) { let n = 0; db.packCat = PACK_CATS.flatMap(([category, , items], ci) => items.map((name, i) => ({ id: ++n, category, name, sort: ci * 100 + i }))); db.packLists = []; db.packItems = []; save(); }
+      if (!db.packCat) { let n = 0; db.packCat = PACK_CATS.flatMap(([category, , items], ci) => items.map((name, i) => ({ id: ++n, category, name, emoji: PACK_EMOJI[name] || null, sort: ci * 100 + i }))); db.packLists = []; db.packItems = []; save(); }
       if (!db.pitems || db.proutines) { delete db.proutines; delete db.plog; delete db.pgoals; Object.assign(db, demoPlanner()); save(); }
       return ME;
     },

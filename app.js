@@ -1,10 +1,10 @@
 import { api, DEMO } from './api.js';
 import { icon } from './icons.js';
-import { PACK_ICON, PACK_ORDER } from './pack-catalog.js';
+import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalog.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='23';
+const VERSION='24';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -1682,16 +1682,28 @@ async function loadPhotos() {
 // Dialog-Helfer
 // ------------------------------------------------------------
 // ------------------------------------------------------------
-// Packen: Packlisten (gemeinsam / privat), Vorlagen, Katalog
+// Packen: Bibliothek A–Z, Packlisten (gemeinsam / privat), Vorlagen
 // ------------------------------------------------------------
 const packIcon = (c) => PACK_ICON[c] || 'package';
 const packCats = () => {
   const extra = [...new Set(S.d.packCat.map((c) => c.category))].filter((c) => !PACK_ORDER.includes(c)).sort((a, b) => a.localeCompare(b, 'de'));
-  return [...PACK_ORDER.filter((c) => S.d.packCat.some((x) => x.category === c)), ...extra];
+  return [...PACK_ORDER, ...extra];
 };
 const packOrder = (c) => { const i = packCats().indexOf(c); return i < 0 ? 999 : i; };
 const packItemsOf = (id) => S.d.packItems.filter((i) => i.list_id === id);
 const packKey = (n) => n.trim().toLowerCase();
+const deSort = (a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' });
+const letterOf = (n) => { const c = n.trim().charAt(0).toUpperCase().normalize('NFD').charAt(0); return /[A-Z]/.test(c) ? c : '#'; };
+// Bibliothek: jedes Ding nur einmal (der Katalog kann dasselbe Ding in mehreren Kategorien führen)
+function packLib() {
+  const m = new Map();
+  for (const c of [...S.d.packCat].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))) {
+    const k = packKey(c.name), e = m.get(k);
+    if (e) { e.ids.push(c.id); e.emoji ||= c.emoji; } else m.set(k, { key: k, name: c.name, emoji: c.emoji, category: c.category, ids: [c.id] });
+  }
+  return [...m.values()].sort((a, b) => deSort(a.name, b.name));
+}
+const packEmoji = (name, cat) => S.d.packCat.find((c) => packKey(c.name) === packKey(name) && c.emoji)?.emoji || PACK_EMOJI[name] || PACK_CAT_EMOJI[cat] || '📦';
 const fmtRange = (l) => {
   if (!l.start_date) return '';
   const f = (x, y) => new Date(x + 'T00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', ...(y && { year: 'numeric' }) });
@@ -1700,102 +1712,159 @@ const fmtRange = (l) => {
 function packMeta() {
   const act = S.d.packLists.filter((l) => !l.archived && !l.is_template);
   const open = act.reduce((n, l) => n + packItemsOf(l.id).filter((i) => !i.packed).length, 0);
-  return act.length ? `${act.length} ${act.length === 1 ? 'Liste' : 'Listen'} · ${open} noch einzupacken` : `${S.d.packLists.filter((l) => l.is_template).length} Vorlagen · Katalog mit ${S.d.packCat.length} Dingen`;
+  return act.length ? `${act.length} ${act.length === 1 ? 'Liste' : 'Listen'} · ${open} noch einzupacken` : `Bibliothek mit ${packLib().length} Dingen`;
+}
+const azGroups = (items, row) => {
+  const g = new Map(); for (const it of items) { const L = letterOf(it.name); if (!g.has(L)) g.set(L, []); g.get(L).push(it); }
+  return [...g].map(([L, li]) => `<section class="az" data-l="${L}"><h4 class="azh">${L}</h4><div class="card list">${li.map(row).join('')}</div></section>`).join('');
+};
+const azJump = (items) => { const ls_ = [...new Set(items.map((i) => letterOf(i.name)))]; return `<div class="azjump">${ls_.map((L) => `<button type="button" data-j="${L}">${L}</button>`).join('')}</div>`; };
+function wireJump(root) {
+  for (const b of root.querySelectorAll('[data-j]')) b.onclick = () => root.querySelector(`.az[data-l="${b.dataset.j}"]:not([hidden])`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderPack(arg) {
-  if (arg === 'katalog') return renderPackCatalog();
+  if (arg === 'katalog') { location.replace('#pack'); return; }
   if (arg) return renderPackList(arg);
-  const d = S.d, mode = ls('packMode') || 'shared';
+  const d = S.d, mode = ls('packMode') || 'shared', qv = S.packQ || '';
   const mine = (l) => (mode === 'mine' ? l.owner === d.me : !l.owner);
   const lists = d.packLists.filter(mine);
   const trips = lists.filter((l) => !l.is_template && !l.archived).sort((a, b) => (a.start_date || '9').localeCompare(b.start_date || '9'));
-  const tpls = lists.filter((l) => l.is_template).sort((a, b) => a.title.localeCompare(b.title, 'de'));
+  const tpls = lists.filter((l) => l.is_template).sort((a, b) => deSort(a.title, b.title));
   const arch = lists.filter((l) => !l.is_template && l.archived);
+  const lib = packLib();
   const card = (l) => {
     const it = packItemsOf(l.id), done = it.filter((i) => i.packed).length, p = it.length ? Math.round((done / it.length) * 100) : 0;
-    return `<a class="card packcard" href="#pack/${l.id}"><div class="row spread"><b>${esc(l.title)}</b><span class="muted small">${done}/${it.length}</span></div>
-      <div class="muted small">${l.start_date ? icon('cal', 13, 'inl') + ' ' + esc(fmtRange(l)) : 'Ohne Datum'}</div>
-      <div class="bar"><i style="width:${p}%"></i></div></a>`;
+    const em = [...new Set(it.slice(0, 40).map((i) => packEmoji(i.name, i.category)))].slice(0, 5).join('');
+    return `<a class="lcard ${l.is_template ? 'tpl' : ''}" href="#pack/${l.id}">
+      <div class="lc-em">${em || (l.is_template ? '📋' : '🧳')}</div>
+      <b>${esc(l.title)}</b>
+      <small>${l.is_template ? `Vorlage · ${it.length} Dinge` : `${l.start_date ? esc(fmtRange(l)) + ' · ' : ''}${done}/${it.length}`}</small>
+      ${l.is_template ? '' : `<div class="bar"><i style="width:${p}%"></i></div>`}</a>`;
   };
+  const libRow = (x) => `<div class="task lib" data-lk="${esc(x.key)}"><span class="em">${x.emoji || PACK_EMOJI[x.name] || PACK_CAT_EMOJI[x.category] || '📦'}</span><div class="grow"><div class="t">${esc(x.name)}</div><div class="meta">${esc(x.category)}</div></div></div>`;
   app.innerHTML = `
     <div class="seg" style="margin-bottom:8px">${[['shared', icon('users', 16) + ' Gemeinsam'], ['mine', icon('lock', 15) + ' Nur ich']].map(([k, l]) => `<button data-pm="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
-    <div class="row spread"><h1>Packen</h1><button class="secondary" id="newpack" style="padding:9px 14px">${icon('plus', 17)} Neu</button></div>
+    <div class="row spread"><h1>Packen</h1><button class="fabplus" id="newpack" aria-label="Neue Packliste">${icon('plus', 26)}</button></div>
     ${mode === 'mine' ? `<p class="muted small" style="margin:0 4px 6px">${icon('lock', 13, 'inl')} Nur du siehst diese Listen.</p>` : ''}
-    <h3>Reisen</h3>
-    ${trips.length ? `<div class="dgrid packgrid">${trips.map(card).join('')}</div>` : `<div class="empty" style="padding:22px 0">${icon('luggage', 30)}<p>Noch keine Packliste. Starte eine neue Reise, gern aus einer Vorlage.</p></div>`}
-    <h3>Vorlagen</h3>
-    <p class="muted small" style="margin:-4px 4px 10px">Was ihr immer mitnehmt, z. B. für Hamburg oder Potsdam. Daraus startet ihr jede Reise mit einem Tipp.</p>
-    <div class="tplrow">${tpls.map((l) => `<a class="tpl" href="#pack/${l.id}">${icon('copy', 16)}<span><b>${esc(l.title)}</b><small>${packItemsOf(l.id).length} Dinge</small></span></a>`).join('')}
-      <button class="tpl add" id="newtpl">${icon('plus', 16)}<span><b>Vorlage</b><small>anlegen</small></span></button></div>
-    <a class="card nav tint-sky" href="#pack/katalog" style="margin-top:18px;padding:13px 16px"><span class="ico">${icon('listcheck', 19)}</span><span class="grow"><div class="name">Katalog bearbeiten</div><div class="meta">${d.packCat.length} Dinge in ${packCats().length} Kategorien · für euch beide</div></span>${icon('chev', 18, 'chev')}</a>
-    ${arch.length ? `<details style="margin-top:14px"><summary>${icon('chev', 16)} Archiv · ${arch.length}</summary><div class="dgrid packgrid">${arch.map(card).join('')}</div></details>` : ''}`;
+    <h3>Eure Listen</h3>
+    <div class="lrow">
+      <button class="lcard new" id="newpack2"><div class="lc-em">${icon('plus', 26)}</div><b>Neue Liste</b><small>aus der Bibliothek oder einer alten Liste</small></button>
+      ${[...trips, ...tpls].map(card).join('')}
+    </div>
+    ${arch.length ? `<details><summary>${icon('chev', 16)} Vergangene Reisen · ${arch.length}</summary><div class="lrow">${arch.map(card).join('')}</div></details>` : ''}
+    <div class="row spread" style="margin-top:22px"><h2 style="margin:0">Bibliothek <span class="muted" style="font-weight:600;font-size:16px">${lib.length}</span></h2>
+      <button class="secondary" id="libadd" style="padding:8px 13px">${icon('plus', 16)} Neues Ding</button></div>
+    <p class="muted small" style="margin:4px 4px 0">Alles, was ihr je einpackt, von A bis Z. Antippen zum Ändern oder Löschen.</p>
+    <div class="searchbar"><span>${icon('search', 18)}</span><input id="kq" placeholder="In der Bibliothek suchen …" value="${esc(qv)}" autocomplete="off"></div>
+    ${azJump(lib)}
+    <div id="lib">${azGroups(lib, libRow)}</div>`;
   for (const b of app.querySelectorAll('[data-pm]')) b.onclick = () => { ls('packMode', b.dataset.pm); rerender(); };
-  $('#newpack').onclick = () => newPackList(false);
-  $('#newtpl').onclick = () => newPackList(true);
+  $('#newpack').onclick = $('#newpack2').onclick = () => newPackList();
+  $('#libadd').onclick = () => editLib(null);
+  const filter = () => {
+    const v = packKey($('#kq').value); S.packQ = $('#kq').value;
+    for (const sec of app.querySelectorAll('#lib .az')) { let any = false; for (const r of sec.querySelectorAll('.lib')) { const m = !v || r.dataset.lk.includes(v); r.hidden = !m; any ||= m; } sec.hidden = !any; }
+  };
+  $('#kq').oninput = filter; if (qv) filter();
+  wireJump(app);
+  for (const r of app.querySelectorAll('[data-lk]')) r.onclick = () => editLib(lib.find((x) => x.key === r.dataset.lk));
 }
 
-function newPackList(isTpl, from) {
-  const d = S.d, mode = ls('packMode') || 'shared';
-  const srcs = d.packLists.filter((l) => l.is_template || !l.archived || true);
+function editLib(x) {
+  const cats = packCats();
   dialog(`
-    <h2>${isTpl ? 'Neue Vorlage' : 'Neue Packliste'}</h2>
-    <label>Name</label><input name="title" required placeholder="${isTpl ? 'z. B. Hamburg' : 'z. B. Elba Mai'}" value="${from && !isTpl ? esc(from.title) : ''}">
+    <h2>${x ? 'Ding bearbeiten' : 'Neues Ding'}</h2>
+    <div class="row"><div style="width:74px"><label>Emoji</label><input name="emoji" class="emojiin" value="${x ? esc(x.emoji || PACK_EMOJI[x.name] || '') : ''}" placeholder="🧳" maxlength="8"></div>
+      <div class="grow"><label>Name</label><input name="name" required value="${x ? esc(x.name) : ''}" placeholder="z. B. Diffusor"></div></div>
+    <label>Kategorie</label><select name="cat">${cats.map((c) => `<option ${c === (x?.category || 'Sonstiges') ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <p class="muted small">Die Kategorie sortiert das Ding in euren Listen, z. B. in den Kulturbeutel.</p>
+    <div class="row" style="margin-top:14px">${x ? '<button type="button" class="danger" data-del>Löschen</button>' : ''}<span class="grow"></span><button value="ok">Speichern</button></div>`,
+  async (f) => {
+    const row = { name: f.name.value.trim().replace(/^./, (c) => c.toUpperCase()), emoji: f.emoji.value.trim() || null, category: f.cat.value };
+    if (!x) { await api.insert('pack_catalog', [{ ...row, sort: 9999 }]); return; }
+    for (const id of x.ids.slice(1)) await api.remove('pack_catalog', id);
+    await api.update('pack_catalog', x.ids[0], row);
+  },
+  x ? async () => { for (const id of x.ids) await api.remove('pack_catalog', id); } : null);
+}
+
+function newPackList(from) {
+  const d = S.d, mode = ls('packMode') || 'shared';
+  const prev = d.packLists.filter((l) => !l.owner || l.owner === d.me).sort((a, b) => (b.is_template - a.is_template) || (b.created_at || '').localeCompare(a.created_at || ''));
+  dialog(`
+    <h2>Neue Packliste</h2>
+    <label>Name</label><input name="title" required placeholder="z. B. Hamburg Januar" value="">
     <label>Für wen?</label><div class="seg">${[['shared', 'Gemeinsam'], ['mine', 'Nur ich']].map(([k, l]) => `<button type="button" data-o="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
     <input type="hidden" name="own" value="${mode}">
-    ${isTpl ? '' : `<div class="row"><div class="grow"><label>Von</label><input type="date" name="start"></div><div class="grow"><label>Bis</label><input type="date" name="end"></div></div>`}
-    <label>Starten mit</label><select name="src"><option value="">Leere Liste, Dinge aus dem Katalog wählen</option>
-      ${srcs.filter((l) => l.is_template).map((l) => `<option value="${l.id}" ${from?.id === l.id ? 'selected' : ''}>Vorlage: ${esc(l.title)}${l.owner ? ' (privat)' : ''}</option>`).join('')}
-      ${srcs.filter((l) => !l.is_template).map((l) => `<option value="${l.id}" ${from?.id === l.id ? 'selected' : ''}>Wie: ${esc(l.title)}</option>`).join('')}</select>
-    <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok">Anlegen</button></div>`,
+    <div class="row datesrow"><div class="grow"><label>Von</label><input type="date" name="start"></div><div class="grow"><label>Bis</label><input type="date" name="end"></div></div>
+    <label class="chkline"><input type="checkbox" name="tpl"> Als Vorlage speichern, z. B. „Hamburg“ zum Wiederverwenden</label>
+    <label>Wie willst du starten?</label>
+    <div class="startopts">
+      <button type="button" class="sopt" data-s="" aria-pressed="${!from}"><span class="em">🔤</span><span><b>Aus der Bibliothek</b><small>Alles von A bis Z durchgehen und auswählen</small></span></button>
+      ${prev.length ? `<div class="muted small" style="margin:8px 2px 2px">Oder eine bisherige Liste übernehmen:</div>` : ''}
+      ${prev.map((l) => { const it = packItemsOf(l.id); return `<button type="button" class="sopt" data-s="${l.id}" aria-pressed="${from?.id === l.id}"><span class="em">${[...new Set(it.map((i) => packEmoji(i.name, i.category)))].slice(0, 2).join('') || '🧳'}</span><span><b>${esc(l.title)}</b><small>${l.is_template ? 'Vorlage · ' : ''}${it.length} Dinge${l.owner ? ' · privat' : ''}</small></span></button>`; }).join('')}
+    </div>
+    <input type="hidden" name="src" value="${from?.id || ''}">
+    <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok">Liste anlegen</button></div>`,
   async (f) => {
-    const owner = f.own.value === 'mine' ? d.me : null;
-    const [l] = await api.insert('pack_lists', [{ title: f.title.value.trim(), owner, is_template: isTpl, archived: false, start_date: f.start?.value || null, end_date: f.end?.value || f.start?.value || null }]);
+    const owner = f.own.value === 'mine' ? d.me : null, isTpl = f.tpl.checked;
+    const [l] = await api.insert('pack_lists', [{ title: f.title.value.trim(), owner, is_template: isTpl, archived: false, start_date: isTpl ? null : f.start.value || null, end_date: isTpl ? null : f.end.value || f.start.value || null }]);
     const src = f.src.value ? packItemsOf(f.src.value) : [];
     if (src.length) await api.insert('pack_items', src.map((i, k) => ({ list_id: l.id, name: i.name, category: i.category, qty: i.qty, who: owner ? null : i.who, packed: false, sort: k })));
     S.packNew = !src.length ? l.id : null;
     location.hash = '#pack/' + l.id;
   }, null,
-  (f) => { for (const b of f.querySelectorAll('[data-o]')) b.onclick = () => { f.own.value = b.dataset.o; f.querySelectorAll('[data-o]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; });
+  (f) => {
+    for (const b of f.querySelectorAll('[data-o]')) b.onclick = () => { f.own.value = b.dataset.o; f.querySelectorAll('[data-o]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    for (const b of f.querySelectorAll('[data-s]')) b.onclick = () => { f.src.value = b.dataset.s; f.querySelectorAll('[data-s]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    f.tpl.onchange = () => { $('.datesrow', f).hidden = f.tpl.checked; };
+    if (from) f.title.value = from.title;
+  });
 }
 
 function renderPackList(id) {
   const d = S.d, l = d.packLists.find((x) => x.id === id);
   if (!l) { app.innerHTML = `<a class="backlink" href="#pack">${icon('back', 18)} Packen</a><div class="empty"><p>Liste nicht gefunden.</p></div>`; return; }
-  const all = packItemsOf(id), tpl = l.is_template, f = S.packFilter || 'all';
+  const all = packItemsOf(id), tpl = l.is_template, f = S.packFilter || 'all', srt = ls('packSort') || 'az';
   const done = all.filter((i) => i.packed).length, p = all.length ? Math.round((done / all.length) * 100) : 0;
-  const vis = all.filter((i) => tpl || f === 'all' || (f === 'open' && !i.packed) || (f === 'me' && i.who === d.me) || (f === 'other' && i.who === d.other?.id));
-  const cats = [...new Set(vis.map((i) => i.category))].sort((a, b) => packOrder(a) - packOrder(b));
+  const vis = all.filter((i) => tpl || f === 'all' || (f === 'open' && !i.packed) || (f === 'me' && i.who === d.me) || (f === 'other' && i.who === d.other?.id)).sort((a, b) => deSort(a.name, b.name));
   const row = (i) => `<div class="task pack ${i.packed && !tpl ? 'done' : ''}" data-pid="${i.id}">
-      ${tpl ? `<span class="pdot">${icon(packIcon(i.category), 16)}</span>` : `<div class="box">${i.packed ? icon('check') : ''}</div>`}
+      ${tpl ? '' : `<div class="box">${i.packed ? icon('check') : ''}</div>`}<span class="em">${packEmoji(i.name, i.category)}</span>
       <div class="grow"><div class="t">${esc(i.name)}${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}</div></div>
       ${i.who ? `<span class="dot" style="background:${esc(member(i.who)?.color)}" title="${esc(nameOf(i.who))}"></span>` : ''}
       <button class="x edit" aria-label="Bearbeiten">${icon('dots', 18)}</button></div>`;
+  let body;
+  if (!vis.length) body = `<div class="empty">${icon('luggage', 32)}<p>${all.length ? 'Alles eingepackt. Gute Reise!' : 'Noch leer. Tippe auf „Aus der Bibliothek“ und wähle von A bis Z aus.'}</p></div>`;
+  else if (srt === 'az') body = azGroups(vis, row);
+  else { const cats = [...new Set(vis.map((i) => i.category))].sort((a, b) => packOrder(a) - packOrder(b));
+    body = '<div class="dgrid">' + cats.map((c) => { const li = vis.filter((i) => i.category === c), dn = li.filter((i) => i.packed).length;
+      return `<section class="grp"><h3 class="pch">${PACK_CAT_EMOJI[c] || '📦'} ${esc(c)}${tpl ? '' : `<small>${dn}/${li.length}</small>`}</h3><div class="card list">${li.map(row).join('')}</div></section>`; }).join('') + '</div>'; }
   app.innerHTML = `
     <a class="backlink" href="#pack">${icon('back', 18)} Packen</a>
     <div class="row spread" style="align-items:flex-start"><div><h1 style="margin-bottom:2px">${esc(l.title)}</h1>
-      <div class="muted small">${tpl ? `${icon('copy', 13, 'inl')} Vorlage · ` : l.start_date ? icon('cal', 13, 'inl') + ' ' + esc(fmtRange(l)) + ' · ' : ''}${l.owner ? icon('lock', 13, 'inl') + ' Nur ich' : icon('users', 13, 'inl') + ' Gemeinsam'}</div></div>
+      <div class="muted small">${tpl ? '📋 Vorlage · ' : l.start_date ? icon('cal', 13, 'inl') + ' ' + esc(fmtRange(l)) + ' · ' : ''}${l.owner ? icon('lock', 13, 'inl') + ' Nur ich' : icon('users', 13, 'inl') + ' Gemeinsam'}</div></div>
       <button class="secondary" id="pmenu" aria-label="Mehr" style="padding:9px 11px">${icon('dots', 18)}</button></div>
-    ${tpl ? `<button class="block" id="starttrip" style="margin-top:14px">${icon('luggage', 17)} Reise aus dieser Vorlage starten</button>`
-      : `<div class="card packhead"><div class="row spread"><b><span class="num" data-count="${done}">${done}</span> von ${all.length} eingepackt</b><span class="muted">${p} %</span></div><div class="bar"><i style="width:${p}%"></i></div></div>`}
-    <form id="padd" class="addbar" style="margin-top:12px"><input id="pq" placeholder="Hinzufügen, z. B. 3 T-Shirts" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
+    ${tpl ? `<button class="secondary block" id="starttrip" style="margin-top:14px">🧳 Reise mit dieser Vorlage starten</button>`
+      : `<div class="card packhead"><div class="row spread"><b>${done} von ${all.length} eingepackt</b><span class="muted">${p} %</span></div><div class="bar"><i style="width:${p}%"></i></div></div>`}
+    <button class="block" id="pcat" style="margin-top:12px">${icon('plus', 18)} Aus der Bibliothek</button>
+    <form id="padd" class="addbar" style="margin-top:10px"><input id="pq" placeholder="Oder direkt eintippen, z. B. 3 T-Shirts" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
     <div id="psugg" class="chips"></div>
-    <button class="secondary block" id="pcat" style="margin-top:10px">${icon('listcheck', 17)} Aus dem Katalog auswählen</button>
-    ${!tpl && all.length ? `<div class="seg" style="margin-top:14px">${[['all', 'Alle'], ['open', 'Offen'], ...(l.owner ? [] : [['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')]])].map(([k, t]) => `<button data-pf="${k}" aria-pressed="${f === k}">${t}</button>`).join('')}</div>` : ''}
-    ${cats.length ? '<div class="dgrid">' + cats.map((c) => { const li = vis.filter((i) => i.category === c), dn = li.filter((i) => i.packed).length;
-      return `<section class="grp"><h3 class="pch">${icon(packIcon(c), 15, 'inl')} ${esc(c)}${tpl ? '' : `<small>${dn}/${li.length}</small>`}</h3><div class="card list">${li.map(row).join('')}</div></section>`; }).join('') + '</div>'
-      : `<div class="empty">${icon('luggage', 32)}<p>${all.length ? 'Alles eingepackt. Gute Reise!' : 'Noch leer. Wähle Dinge aus dem Katalog oder tippe oben etwas ein.'}</p></div>`}`;
+    ${all.length ? `<div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap">
+      ${!tpl ? `<div class="seg mini2">${[['all', 'Alle'], ['open', 'Offen'], ...(l.owner ? [] : [['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')]])].map(([k, t]) => `<button data-pf="${k}" aria-pressed="${f === k}">${t}</button>`).join('')}</div>` : ''}
+      <span class="grow"></span><div class="seg mini2">${[['az', 'A–Z'], ['cat', 'Kategorien']].map(([k, t]) => `<button data-ps2="${k}" aria-pressed="${srt === k}">${t}</button>`).join('')}</div></div>` : ''}
+    ${body}`;
 
   const q = $('#pq'), sugg = $('#psugg');
   q.oninput = () => {
     const v = packKey(parseItem(q.value || ' ').name || '');
     if (!v.trim()) { sugg.innerHTML = ''; return; }
     const have = new Set(all.map((i) => packKey(i.name)));
-    const hits = [...new Map(d.packCat.filter((c) => packKey(c.name).startsWith(v) || (v.length > 2 && packKey(c.name).includes(v))).map((c) => [packKey(c.name), c])).values()].filter((c) => !have.has(packKey(c.name))).slice(0, 6);
-    sugg.innerHTML = hits.map((c) => `<button type="button" class="chip" data-ps="${esc(c.name)}" data-pc="${esc(c.category)}">${icon(packIcon(c.category), 14)} ${esc(c.name)}</button>`).join('');
+    const hits = packLib().filter((c) => (c.key.startsWith(v) || (v.length > 2 && c.key.includes(v))) && !have.has(c.key)).slice(0, 6);
+    sugg.innerHTML = hits.map((c) => `<button type="button" class="chip" data-ps="${esc(c.name)}" data-pc="${esc(c.category)}">${c.emoji || PACK_EMOJI[c.name] || ''} ${esc(c.name)}</button>`).join('');
   };
   const addOne = (name, qty, category) => guard(async () => {
-    const known = d.packCat.find((c) => packKey(c.name) === packKey(name));
+    const known = packLib().find((c) => c.key === packKey(name));
     const cat = category || known?.category || 'Sonstiges';
     const [row] = await api.insert('pack_items', [{ list_id: id, name, qty, category: cat, packed: false, sort: all.length }]);
     S.d.packItems.push(row);
@@ -1805,8 +1874,9 @@ function renderPackList(id) {
   sugg.onclick = (e) => { const b = e.target.closest('[data-ps]'); if (b) addOne(b.dataset.ps, parseItem(q.value).qty, b.dataset.pc); };
   $('#padd').onsubmit = (e) => { e.preventDefault(); const { name, qty } = parseItem(q.value || ''); if (name.trim()) addOne(name, qty); };
   $('#pcat').onclick = () => packPicker(l);
-  if ($('#starttrip')) $('#starttrip').onclick = () => newPackList(false, l);
+  if ($('#starttrip')) $('#starttrip').onclick = () => newPackList(l);
   for (const b of app.querySelectorAll('[data-pf]')) b.onclick = () => { S.packFilter = b.dataset.pf; rerender(); };
+  for (const b of app.querySelectorAll('[data-ps2]')) b.onclick = () => { ls('packSort', b.dataset.ps2); rerender(); };
   $('#pmenu').onclick = () => packMenu(l);
   for (const r of app.querySelectorAll('[data-pid]')) {
     const it = all.find((x) => x.id === r.dataset.pid);
@@ -1814,8 +1884,7 @@ function renderPackList(id) {
     if (!tpl) r.onclick = () => guard(async () => {
       it.packed = !it.packed; rerender();
       await api.update('pack_items', it.id, { packed: it.packed, packed_by: it.packed ? d.me : null });
-      const left = packItemsOf(id).filter((i) => !i.packed).length;
-      if (it.packed && left === 0) toast('Alles eingepackt. Gute Reise! 🧳');
+      if (it.packed && packItemsOf(id).every((i) => i.packed)) toast('Alles eingepackt. Gute Reise! 🧳');
     });
     else r.onclick = () => editPackItem(it, l);
   }
@@ -1826,7 +1895,7 @@ function editPackItem(it, l) {
   const d = S.d, cats = packCats(); if (!cats.includes(it.category)) cats.push(it.category);
   const who = [['', 'Beide / egal'], [d.me, d.meM.name], [d.other?.id, d.other?.name]].filter(([k]) => k !== undefined);
   dialog(`
-    <h2>Bearbeiten</h2>
+    <h2>${packEmoji(it.name, it.category)} Bearbeiten</h2>
     <div class="row"><div class="grow"><label>Was?</label><input name="name" required value="${esc(it.name)}"></div><div style="width:28%"><label>Menge</label><input name="qty" value="${esc(it.qty || '')}" placeholder="3"></div></div>
     <label>Kategorie</label><select name="cat">${cats.map((c) => `<option ${c === it.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     ${l.owner ? '' : `<label>Wer packt das ein?</label><div class="seg">${who.map(([k, n]) => `<button type="button" data-w="${k}" aria-pressed="${(it.who || '') === k}">${esc(n)}</button>`).join('')}</div><input type="hidden" name="who" value="${it.who || ''}">`}
@@ -1845,7 +1914,7 @@ function packMenu(l) {
     <div class="menu-actions">
       ${l.is_template ? '' : `<button type="button" class="secondary block" data-act="reset">${icon('reset', 16)} Alles wieder auf „nicht eingepackt“</button>
       <button type="button" class="secondary block" data-act="savetpl">${icon('copy', 16)} Als Vorlage speichern</button>
-      <button type="button" class="secondary block" data-act="archive">${icon('archive', 16)} ${l.archived ? 'Aus dem Archiv holen' : 'Archivieren (Reise vorbei)'}</button>`}
+      <button type="button" class="secondary block" data-act="archive">${icon('archive', 16)} ${l.archived ? 'Wieder zu den aktuellen Listen' : 'Reise vorbei, ablegen'}</button>`}
     </div>
     <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
   async (f) => { await api.update('pack_lists', l.id, { title: f.title.value.trim(), ...(f.start && { start_date: f.start.value || null, end_date: f.end.value || f.start.value || null }) }); },
@@ -1867,48 +1936,33 @@ function packMenu(l) {
 }
 
 function packPicker(l) {
-  const d = S.d, have = new Set(packItemsOf(l.id).map((i) => packKey(i.name))), sel = new Map();
-  const cats = packCats();
+  const have = new Set(packItemsOf(l.id).map((i) => packKey(i.name))), sel = new Map(), lib = packLib();
   const dlg = document.createElement('dialog');
   dlg.className = 'picker';
+  const row = (x) => { const h = have.has(x.key);
+    return `<button type="button" class="pk-it" data-k="${esc(x.key)}" aria-pressed="${h}" ${h ? 'disabled' : ''}><span class="em">${x.emoji || PACK_EMOJI[x.name] || PACK_CAT_EMOJI[x.category] || '📦'}</span><span class="grow">${esc(x.name)}</span><span class="pk-b">${icon(h ? 'check' : 'plus', 15)}</span></button>`; };
   dlg.innerHTML = `<form method="dialog">
-    <div class="row spread pk-top"><h2>Aus dem Katalog</h2><button type="button" class="secondary" data-x style="padding:8px 12px">Abbrechen</button></div>
+    <div class="row spread pk-top"><h2>Bibliothek A–Z</h2><button type="button" class="secondary" data-x style="padding:8px 12px">Abbrechen</button></div>
     <input class="pk-search" placeholder="Suchen …" autocomplete="off">
-    <div class="pk-list">${cats.map((c) => { const items = d.packCat.filter((x) => x.category === c);
-      return `<details data-c="${esc(c)}"><summary>${icon('chev', 16)}<span class="pk-ic">${icon(packIcon(c), 17)}</span><b>${esc(c)}</b><small class="pk-n"></small></summary>
-        <button type="button" class="pk-all">${icon('plus', 15)} Alle auswählen</button>
-        ${items.map((x) => `<button type="button" class="pk-it" data-n="${esc(x.name)}" data-c="${esc(c)}" aria-pressed="${have.has(packKey(x.name))}" ${have.has(packKey(x.name)) ? 'disabled' : ''}><span class="pk-b">${icon(have.has(packKey(x.name)) ? 'check' : 'plus', 15)}</span>${esc(x.name)}</button>`).join('')}</details>`; }).join('')}</div>
-    <button class="block pk-ok" value="ok">Hinzufügen</button></form>`;
+    ${azJump(lib)}
+    <div class="pk-list">${(() => { const g = new Map(); for (const x of lib) { const L = letterOf(x.name); if (!g.has(L)) g.set(L, []); g.get(L).push(x); }
+      return [...g].map(([L, li]) => `<section class="az" data-l="${L}"><h4 class="azh">${L}</h4>${li.map(row).join('')}</section>`).join(''); })()}</div>
+    <button class="block pk-ok" value="ok">Fertig</button></form>`;
   document.body.append(dlg);
   const f = $('form', dlg), ok = $('.pk-ok', dlg);
-  const count = () => {
-    ok.textContent = sel.size ? `${sel.size} ${sel.size === 1 ? 'Ding' : 'Dinge'} hinzufügen` : 'Fertig';
-    for (const det of dlg.querySelectorAll('details')) {
-      const bs = [...det.querySelectorAll('.pk-it')], n = bs.filter((b) => b.getAttribute('aria-pressed') === 'true').length;
-      $('.pk-n', det).textContent = `${n}/${bs.length}`;
-    }
-  };
-  const toggle = (b, on) => {
-    if (b.disabled) return; const k = packKey(b.dataset.n);
-    on = on ?? !sel.has(k);
-    if (on) sel.set(k, { name: b.dataset.n, category: b.dataset.c }); else sel.delete(k);
-    // gleiche Sache in anderen Kategorien mitschalten
-    for (const x of dlg.querySelectorAll('.pk-it')) if (packKey(x.dataset.n) === k && !x.disabled) { x.setAttribute('aria-pressed', on); $('.pk-b', x).innerHTML = icon(on ? 'check' : 'plus', 15); }
-    count();
-  };
+  const count = () => { ok.textContent = sel.size ? `${sel.size} ${sel.size === 1 ? 'Ding' : 'Dinge'} hinzufügen` : 'Fertig'; };
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg || e.target.closest('[data-x]')) return dlg.close();
-    const it = e.target.closest('.pk-it'); if (it) return toggle(it);
-    const all = e.target.closest('.pk-all');
-    if (all) { const bs = [...all.parentElement.querySelectorAll('.pk-it:not([disabled])')]; const on = bs.some((b) => b.getAttribute('aria-pressed') !== 'true'); bs.forEach((b) => toggle(b, on)); }
+    const b = e.target.closest('.pk-it'); if (!b || b.disabled) return;
+    const k = b.dataset.k, on = !sel.has(k);
+    if (on) sel.set(k, lib.find((x) => x.key === k)); else sel.delete(k);
+    b.setAttribute('aria-pressed', on); $('.pk-b', b).innerHTML = icon(on ? 'check' : 'plus', 15); count();
   });
+  const jl = $('.pk-list', dlg);
+  for (const b of dlg.querySelectorAll('[data-j]')) b.onclick = () => { const t = jl.querySelector(`.az[data-l="${b.dataset.j}"]:not([hidden])`); if (t) jl.scrollTo({ top: t.offsetTop - jl.offsetTop, behavior: 'smooth' }); };
   $('.pk-search', dlg).oninput = (e) => {
     const v = packKey(e.target.value);
-    for (const det of dlg.querySelectorAll('details')) {
-      let any = false;
-      for (const b of det.querySelectorAll('.pk-it')) { const m = !v || packKey(b.dataset.n).includes(v); b.hidden = !m; any ||= m; }
-      det.hidden = !any; det.open = !!v && any; $('.pk-all', det).hidden = !!v;
-    }
+    for (const sec of dlg.querySelectorAll('.az')) { let any = false; for (const b of sec.querySelectorAll('.pk-it')) { const m = !v || b.dataset.k.includes(v); b.hidden = !m; any ||= m; } sec.hidden = !any; }
   };
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -1921,41 +1975,6 @@ function packPicker(l) {
   };
   dlg.addEventListener('close', () => dlg.remove());
   count(); dlg.showModal();
-}
-
-function renderPackCatalog() {
-  const d = S.d, cats = packCats(), qv = S.packQ || '';
-  app.innerHTML = `
-    <a class="backlink" href="#pack">${icon('back', 18)} Packen</a>
-    <h1>Katalog</h1>
-    <p class="muted" style="margin:-6px 4px 12px">Eure Sammlung für alle Packlisten. Ihr könnt beide Dinge ergänzen, umbenennen, verschieben oder löschen. Laufende Listen bleiben dabei unverändert.</p>
-    <div class="searchbar"><span>${icon('search', 18)}</span><input id="kq" placeholder="Suchen …" value="${esc(qv)}" autocomplete="off"></div>
-    <div id="klist">${cats.map((c) => { const items = d.packCat.filter((x) => x.category === c);
-      return `<details class="kcat" data-c="${esc(c)}"><summary>${icon('chev', 16)}<span class="pk-ic">${icon(packIcon(c), 17)}</span><b>${esc(c)}</b><small>${items.length}</small></summary>
-        <div class="card list">${items.map((x) => `<div class="task krow" data-kid="${x.id}"><div class="grow t">${esc(x.name)}</div><button class="x" data-kdel="${x.id}" aria-label="Löschen">${icon('x', 16)}</button></div>`).join('')}
-        <form class="kadd" data-c="${esc(c)}"><input placeholder="Neu in ${esc(c)} …" autocomplete="off"><button class="icon" aria-label="Hinzufügen">${icon('plus', 18)}</button></form></div></details>`; }).join('')}</div>
-    <button class="secondary block" id="kcat" style="margin-top:14px">${icon('plus', 17)} Neue Kategorie</button>`;
-  const filter = () => {
-    const v = packKey($('#kq').value); S.packQ = $('#kq').value;
-    for (const det of app.querySelectorAll('.kcat')) {
-      let any = false;
-      for (const r of det.querySelectorAll('.krow')) { const m = !v || packKey($('.t', r).textContent).includes(v); r.hidden = !m; any ||= m; }
-      det.hidden = !!v && !any; if (v) det.open = any;
-    }
-  };
-  $('#kq').oninput = filter; if (qv) filter();
-  for (const b of app.querySelectorAll('[data-kdel]')) b.onclick = (e) => { e.stopPropagation(); const x = d.packCat.find((c) => c.id == b.dataset.kdel);
-    guard(async () => { await api.remove('pack_catalog', x.id); S.d.packCat = S.d.packCat.filter((c) => c !== x); rerender(); toast(`„${x.name}“ gelöscht`); }); };
-  for (const r of app.querySelectorAll('[data-kid]')) r.onclick = () => { const x = d.packCat.find((c) => c.id == r.dataset.kid);
-    dialog(`<h2>Eintrag</h2><label>Name</label><input name="name" required value="${esc(x.name)}"><label>Kategorie</label><select name="cat">${cats.map((c) => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
-    async (f) => { await api.update('pack_catalog', x.id, { name: f.name.value.trim(), category: f.cat.value }); }, async () => { await api.remove('pack_catalog', x.id); }); };
-  for (const fm of app.querySelectorAll('.kadd')) fm.onsubmit = (e) => { e.preventDefault(); const n = $('input', fm).value.trim(); if (!n) return;
-    guard(async () => { const [c] = await api.insert('pack_catalog', [{ category: fm.dataset.c, name: n.charAt(0).toUpperCase() + n.slice(1), sort: 9999 }]); S.d.packCat.push(c); S.packOpen = fm.dataset.c; rerender(); }); };
-  if (S.packOpen) { const det = app.querySelector(`.kcat[data-c="${CSS.escape(S.packOpen)}"]`); if (det) { det.open = true; $('.kadd input', det).focus(); } S.packOpen = null; }
-  $('#kcat').onclick = () => dialog(`<h2>Neue Kategorie</h2><label>Name</label><input name="c" required placeholder="z. B. Hamburg-Wohnung"><label>Erster Eintrag</label><input name="n" required placeholder="z. B. Hausschlüssel">
-      <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok">Anlegen</button></div>`,
-    async (f) => { S.packOpen = f.c.value.trim(); await api.insert('pack_catalog', [{ category: f.c.value.trim(), name: f.n.value.trim(), sort: 9999 }]); });
 }
 
 function dialog(html, onSave, onDelete, setup) {
