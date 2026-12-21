@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER } from './pack-catalog.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='22';
+const VERSION='23';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -171,10 +171,10 @@ async function boot() {
   }
   tabs.hidden = false;
   tabs.querySelector('[data-tab="todos"]').onclick = (e) => { e.preventDefault(); location.hash = ls('todoMode') === 'shared' ? '#todos' : '#plan'; };
-  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', clean: 'clean', inv: 'box' }[a.dataset.tab], 23));
+  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', pack: 'luggage', clean: 'clean', inv: 'box' }[a.dataset.tab], 22));
   // Desktop-Seitenleiste: Marke oben, Lebensplanung + Einstellungen unten (am Handy ausgeblendet)
   tabs.insertAdjacentHTML('afterbegin', `<a class="side-brand" href="#home" aria-label="Schlieplich">${wordmark()}</a>`);
-  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="#pack" data-tab="pack">${icon('luggage', 23)}Packen</a><a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
+  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
     <a class="side-only side-me" href="#more" data-tab="more"><span class="avatar" style="background:${esc(S.d.meM.color)}">${esc(S.d.meM.name.slice(0, 1).toUpperCase())}</span>${esc(S.d.meM.name)}<small>Einstellungen</small></a>`);
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
