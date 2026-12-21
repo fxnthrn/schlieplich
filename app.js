@@ -1,9 +1,10 @@
 import { api, DEMO } from './api.js';
 import { icon } from './icons.js';
+import { PACK_ICON, PACK_ORDER } from './pack-catalog.js';
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='21';
+const VERSION='22';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -173,7 +174,7 @@ async function boot() {
   for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', clean: 'clean', inv: 'box' }[a.dataset.tab], 23));
   // Desktop-Seitenleiste: Marke oben, Lebensplanung + Einstellungen unten (am Handy ausgeblendet)
   tabs.insertAdjacentHTML('afterbegin', `<a class="side-brand" href="#home" aria-label="Schlieplich">${wordmark()}</a>`);
-  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
+  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="#pack" data-tab="pack">${icon('luggage', 23)}Packen</a><a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
     <a class="side-only side-me" href="#more" data-tab="more"><span class="avatar" style="background:${esc(S.d.meM.color)}">${esc(S.d.meM.name.slice(0, 1).toUpperCase())}</span>${esc(S.d.meM.name)}<small>Einstellungen</small></a>`);
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
@@ -197,7 +198,7 @@ function route() {
   for (const a of tabs.querySelectorAll('a')) a.classList.toggle('active', a.dataset.tab === (view === 'plan' ? 'todos' : view));
   app.dataset.view = view;
     if (view !== 'clean' || sub !== 'room') S.clean = S.clean && view === 'clean' ? S.clean : null;
-  ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), plan: () => renderPlanner(arg, arg2), inv: () => renderInv(arg), more: renderMore }[view] || renderHome)();
+  ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), plan: () => renderPlanner(arg, arg2), inv: () => renderInv(arg), pack: () => renderPack(arg), more: renderMore }[view] || renderHome)();
   animate(full);
   loadPhotos();
   if (full) scrollTo(0, 0);
@@ -378,6 +379,7 @@ function renderHome() {
       ${nav('#todos', 'todo', 'To-Dos', 'Termine, Wohnung, Reisen …', 'coral')}
       ${nav('#inv', 'box', 'Inventar', placesN ? `${placesN} Orte · ${itemsN} Dinge` : 'Wo ist was?', 'sky')}
       ${nav('#clean', 'clean', 'Putzen', cleanMeta(), 'mint')}
+      ${nav('#pack', 'luggage', 'Packen', packMeta(), 'coral')}
       ${nav('leben/', 'route', 'Lebensplanung', lifeMeta(), 'violet')}
     </div></div></div>`;
   bindTodoRows();
@@ -1679,6 +1681,283 @@ async function loadPhotos() {
 // ------------------------------------------------------------
 // Dialog-Helfer
 // ------------------------------------------------------------
+// ------------------------------------------------------------
+// Packen: Packlisten (gemeinsam / privat), Vorlagen, Katalog
+// ------------------------------------------------------------
+const packIcon = (c) => PACK_ICON[c] || 'package';
+const packCats = () => {
+  const extra = [...new Set(S.d.packCat.map((c) => c.category))].filter((c) => !PACK_ORDER.includes(c)).sort((a, b) => a.localeCompare(b, 'de'));
+  return [...PACK_ORDER.filter((c) => S.d.packCat.some((x) => x.category === c)), ...extra];
+};
+const packOrder = (c) => { const i = packCats().indexOf(c); return i < 0 ? 999 : i; };
+const packItemsOf = (id) => S.d.packItems.filter((i) => i.list_id === id);
+const packKey = (n) => n.trim().toLowerCase();
+const fmtRange = (l) => {
+  if (!l.start_date) return '';
+  const f = (x, y) => new Date(x + 'T00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short', ...(y && { year: 'numeric' }) });
+  return l.end_date && l.end_date !== l.start_date ? `${f(l.start_date)} – ${f(l.end_date, true)}` : f(l.start_date, true);
+};
+function packMeta() {
+  const act = S.d.packLists.filter((l) => !l.archived && !l.is_template);
+  const open = act.reduce((n, l) => n + packItemsOf(l.id).filter((i) => !i.packed).length, 0);
+  return act.length ? `${act.length} ${act.length === 1 ? 'Liste' : 'Listen'} · ${open} noch einzupacken` : `${S.d.packLists.filter((l) => l.is_template).length} Vorlagen · Katalog mit ${S.d.packCat.length} Dingen`;
+}
+
+function renderPack(arg) {
+  if (arg === 'katalog') return renderPackCatalog();
+  if (arg) return renderPackList(arg);
+  const d = S.d, mode = ls('packMode') || 'shared';
+  const mine = (l) => (mode === 'mine' ? l.owner === d.me : !l.owner);
+  const lists = d.packLists.filter(mine);
+  const trips = lists.filter((l) => !l.is_template && !l.archived).sort((a, b) => (a.start_date || '9').localeCompare(b.start_date || '9'));
+  const tpls = lists.filter((l) => l.is_template).sort((a, b) => a.title.localeCompare(b.title, 'de'));
+  const arch = lists.filter((l) => !l.is_template && l.archived);
+  const card = (l) => {
+    const it = packItemsOf(l.id), done = it.filter((i) => i.packed).length, p = it.length ? Math.round((done / it.length) * 100) : 0;
+    return `<a class="card packcard" href="#pack/${l.id}"><div class="row spread"><b>${esc(l.title)}</b><span class="muted small">${done}/${it.length}</span></div>
+      <div class="muted small">${l.start_date ? icon('cal', 13, 'inl') + ' ' + esc(fmtRange(l)) : 'Ohne Datum'}</div>
+      <div class="bar"><i style="width:${p}%"></i></div></a>`;
+  };
+  app.innerHTML = `
+    <div class="seg" style="margin-bottom:8px">${[['shared', icon('users', 16) + ' Gemeinsam'], ['mine', icon('lock', 15) + ' Nur ich']].map(([k, l]) => `<button data-pm="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+    <div class="row spread"><h1>Packen</h1><button class="secondary" id="newpack" style="padding:9px 14px">${icon('plus', 17)} Neu</button></div>
+    ${mode === 'mine' ? `<p class="muted small" style="margin:0 4px 6px">${icon('lock', 13, 'inl')} Nur du siehst diese Listen.</p>` : ''}
+    <h3>Reisen</h3>
+    ${trips.length ? `<div class="dgrid packgrid">${trips.map(card).join('')}</div>` : `<div class="empty" style="padding:22px 0">${icon('luggage', 30)}<p>Noch keine Packliste. Starte eine neue Reise, gern aus einer Vorlage.</p></div>`}
+    <h3>Vorlagen</h3>
+    <p class="muted small" style="margin:-4px 4px 10px">Was ihr immer mitnehmt, z. B. für Hamburg oder Potsdam. Daraus startet ihr jede Reise mit einem Tipp.</p>
+    <div class="tplrow">${tpls.map((l) => `<a class="tpl" href="#pack/${l.id}">${icon('copy', 16)}<span><b>${esc(l.title)}</b><small>${packItemsOf(l.id).length} Dinge</small></span></a>`).join('')}
+      <button class="tpl add" id="newtpl">${icon('plus', 16)}<span><b>Vorlage</b><small>anlegen</small></span></button></div>
+    <a class="card nav tint-sky" href="#pack/katalog" style="margin-top:18px;padding:13px 16px"><span class="ico">${icon('listcheck', 19)}</span><span class="grow"><div class="name">Katalog bearbeiten</div><div class="meta">${d.packCat.length} Dinge in ${packCats().length} Kategorien · für euch beide</div></span>${icon('chev', 18, 'chev')}</a>
+    ${arch.length ? `<details style="margin-top:14px"><summary>${icon('chev', 16)} Archiv · ${arch.length}</summary><div class="dgrid packgrid">${arch.map(card).join('')}</div></details>` : ''}`;
+  for (const b of app.querySelectorAll('[data-pm]')) b.onclick = () => { ls('packMode', b.dataset.pm); rerender(); };
+  $('#newpack').onclick = () => newPackList(false);
+  $('#newtpl').onclick = () => newPackList(true);
+}
+
+function newPackList(isTpl, from) {
+  const d = S.d, mode = ls('packMode') || 'shared';
+  const srcs = d.packLists.filter((l) => l.is_template || !l.archived || true);
+  dialog(`
+    <h2>${isTpl ? 'Neue Vorlage' : 'Neue Packliste'}</h2>
+    <label>Name</label><input name="title" required placeholder="${isTpl ? 'z. B. Hamburg' : 'z. B. Elba Mai'}" value="${from && !isTpl ? esc(from.title) : ''}">
+    <label>Für wen?</label><div class="seg">${[['shared', 'Gemeinsam'], ['mine', 'Nur ich']].map(([k, l]) => `<button type="button" data-o="${k}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+    <input type="hidden" name="own" value="${mode}">
+    ${isTpl ? '' : `<div class="row"><div class="grow"><label>Von</label><input type="date" name="start"></div><div class="grow"><label>Bis</label><input type="date" name="end"></div></div>`}
+    <label>Starten mit</label><select name="src"><option value="">Leere Liste, Dinge aus dem Katalog wählen</option>
+      ${srcs.filter((l) => l.is_template).map((l) => `<option value="${l.id}" ${from?.id === l.id ? 'selected' : ''}>Vorlage: ${esc(l.title)}${l.owner ? ' (privat)' : ''}</option>`).join('')}
+      ${srcs.filter((l) => !l.is_template).map((l) => `<option value="${l.id}" ${from?.id === l.id ? 'selected' : ''}>Wie: ${esc(l.title)}</option>`).join('')}</select>
+    <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok">Anlegen</button></div>`,
+  async (f) => {
+    const owner = f.own.value === 'mine' ? d.me : null;
+    const [l] = await api.insert('pack_lists', [{ title: f.title.value.trim(), owner, is_template: isTpl, archived: false, start_date: f.start?.value || null, end_date: f.end?.value || f.start?.value || null }]);
+    const src = f.src.value ? packItemsOf(f.src.value) : [];
+    if (src.length) await api.insert('pack_items', src.map((i, k) => ({ list_id: l.id, name: i.name, category: i.category, qty: i.qty, who: owner ? null : i.who, packed: false, sort: k })));
+    S.packNew = !src.length ? l.id : null;
+    location.hash = '#pack/' + l.id;
+  }, null,
+  (f) => { for (const b of f.querySelectorAll('[data-o]')) b.onclick = () => { f.own.value = b.dataset.o; f.querySelectorAll('[data-o]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; });
+}
+
+function renderPackList(id) {
+  const d = S.d, l = d.packLists.find((x) => x.id === id);
+  if (!l) { app.innerHTML = `<a class="backlink" href="#pack">${icon('back', 18)} Packen</a><div class="empty"><p>Liste nicht gefunden.</p></div>`; return; }
+  const all = packItemsOf(id), tpl = l.is_template, f = S.packFilter || 'all';
+  const done = all.filter((i) => i.packed).length, p = all.length ? Math.round((done / all.length) * 100) : 0;
+  const vis = all.filter((i) => tpl || f === 'all' || (f === 'open' && !i.packed) || (f === 'me' && i.who === d.me) || (f === 'other' && i.who === d.other?.id));
+  const cats = [...new Set(vis.map((i) => i.category))].sort((a, b) => packOrder(a) - packOrder(b));
+  const row = (i) => `<div class="task pack ${i.packed && !tpl ? 'done' : ''}" data-pid="${i.id}">
+      ${tpl ? `<span class="pdot">${icon(packIcon(i.category), 16)}</span>` : `<div class="box">${i.packed ? icon('check') : ''}</div>`}
+      <div class="grow"><div class="t">${esc(i.name)}${i.qty ? `<span class="qty">${esc(i.qty)}</span>` : ''}</div></div>
+      ${i.who ? `<span class="dot" style="background:${esc(member(i.who)?.color)}" title="${esc(nameOf(i.who))}"></span>` : ''}
+      <button class="x edit" aria-label="Bearbeiten">${icon('dots', 18)}</button></div>`;
+  app.innerHTML = `
+    <a class="backlink" href="#pack">${icon('back', 18)} Packen</a>
+    <div class="row spread" style="align-items:flex-start"><div><h1 style="margin-bottom:2px">${esc(l.title)}</h1>
+      <div class="muted small">${tpl ? `${icon('copy', 13, 'inl')} Vorlage · ` : l.start_date ? icon('cal', 13, 'inl') + ' ' + esc(fmtRange(l)) + ' · ' : ''}${l.owner ? icon('lock', 13, 'inl') + ' Nur ich' : icon('users', 13, 'inl') + ' Gemeinsam'}</div></div>
+      <button class="secondary" id="pmenu" aria-label="Mehr" style="padding:9px 11px">${icon('dots', 18)}</button></div>
+    ${tpl ? `<button class="block" id="starttrip" style="margin-top:14px">${icon('luggage', 17)} Reise aus dieser Vorlage starten</button>`
+      : `<div class="card packhead"><div class="row spread"><b><span class="num" data-count="${done}">${done}</span> von ${all.length} eingepackt</b><span class="muted">${p} %</span></div><div class="bar"><i style="width:${p}%"></i></div></div>`}
+    <form id="padd" class="addbar" style="margin-top:12px"><input id="pq" placeholder="Hinzufügen, z. B. 3 T-Shirts" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
+    <div id="psugg" class="chips"></div>
+    <button class="secondary block" id="pcat" style="margin-top:10px">${icon('listcheck', 17)} Aus dem Katalog auswählen</button>
+    ${!tpl && all.length ? `<div class="seg" style="margin-top:14px">${[['all', 'Alle'], ['open', 'Offen'], ...(l.owner ? [] : [['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')]])].map(([k, t]) => `<button data-pf="${k}" aria-pressed="${f === k}">${t}</button>`).join('')}</div>` : ''}
+    ${cats.length ? '<div class="dgrid">' + cats.map((c) => { const li = vis.filter((i) => i.category === c), dn = li.filter((i) => i.packed).length;
+      return `<section class="grp"><h3 class="pch">${icon(packIcon(c), 15, 'inl')} ${esc(c)}${tpl ? '' : `<small>${dn}/${li.length}</small>`}</h3><div class="card list">${li.map(row).join('')}</div></section>`; }).join('') + '</div>'
+      : `<div class="empty">${icon('luggage', 32)}<p>${all.length ? 'Alles eingepackt. Gute Reise!' : 'Noch leer. Wähle Dinge aus dem Katalog oder tippe oben etwas ein.'}</p></div>`}`;
+
+  const q = $('#pq'), sugg = $('#psugg');
+  q.oninput = () => {
+    const v = packKey(parseItem(q.value || ' ').name || '');
+    if (!v.trim()) { sugg.innerHTML = ''; return; }
+    const have = new Set(all.map((i) => packKey(i.name)));
+    const hits = [...new Map(d.packCat.filter((c) => packKey(c.name).startsWith(v) || (v.length > 2 && packKey(c.name).includes(v))).map((c) => [packKey(c.name), c])).values()].filter((c) => !have.has(packKey(c.name))).slice(0, 6);
+    sugg.innerHTML = hits.map((c) => `<button type="button" class="chip" data-ps="${esc(c.name)}" data-pc="${esc(c.category)}">${icon(packIcon(c.category), 14)} ${esc(c.name)}</button>`).join('');
+  };
+  const addOne = (name, qty, category) => guard(async () => {
+    const known = d.packCat.find((c) => packKey(c.name) === packKey(name));
+    const cat = category || known?.category || 'Sonstiges';
+    const [row] = await api.insert('pack_items', [{ list_id: id, name, qty, category: cat, packed: false, sort: all.length }]);
+    S.d.packItems.push(row);
+    if (!known) { const [c] = await api.insert('pack_catalog', [{ category: cat, name, sort: 9999 }]).catch(() => [null]); if (c) S.d.packCat.push(c); }
+    q.value = ''; sugg.innerHTML = ''; rerender(); $('#pq')?.focus();
+  });
+  sugg.onclick = (e) => { const b = e.target.closest('[data-ps]'); if (b) addOne(b.dataset.ps, parseItem(q.value).qty, b.dataset.pc); };
+  $('#padd').onsubmit = (e) => { e.preventDefault(); const { name, qty } = parseItem(q.value || ''); if (name.trim()) addOne(name, qty); };
+  $('#pcat').onclick = () => packPicker(l);
+  if ($('#starttrip')) $('#starttrip').onclick = () => newPackList(false, l);
+  for (const b of app.querySelectorAll('[data-pf]')) b.onclick = () => { S.packFilter = b.dataset.pf; rerender(); };
+  $('#pmenu').onclick = () => packMenu(l);
+  for (const r of app.querySelectorAll('[data-pid]')) {
+    const it = all.find((x) => x.id === r.dataset.pid);
+    $('.edit', r).onclick = (e) => { e.stopPropagation(); editPackItem(it, l); };
+    if (!tpl) r.onclick = () => guard(async () => {
+      it.packed = !it.packed; rerender();
+      await api.update('pack_items', it.id, { packed: it.packed, packed_by: it.packed ? d.me : null });
+      const left = packItemsOf(id).filter((i) => !i.packed).length;
+      if (it.packed && left === 0) toast('Alles eingepackt. Gute Reise! 🧳');
+    });
+    else r.onclick = () => editPackItem(it, l);
+  }
+  if (S.packNew === id) { S.packNew = null; packPicker(l); }
+}
+
+function editPackItem(it, l) {
+  const d = S.d, cats = packCats(); if (!cats.includes(it.category)) cats.push(it.category);
+  const who = [['', 'Beide / egal'], [d.me, d.meM.name], [d.other?.id, d.other?.name]].filter(([k]) => k !== undefined);
+  dialog(`
+    <h2>Bearbeiten</h2>
+    <div class="row"><div class="grow"><label>Was?</label><input name="name" required value="${esc(it.name)}"></div><div style="width:28%"><label>Menge</label><input name="qty" value="${esc(it.qty || '')}" placeholder="3"></div></div>
+    <label>Kategorie</label><select name="cat">${cats.map((c) => `<option ${c === it.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    ${l.owner ? '' : `<label>Wer packt das ein?</label><div class="seg">${who.map(([k, n]) => `<button type="button" data-w="${k}" aria-pressed="${(it.who || '') === k}">${esc(n)}</button>`).join('')}</div><input type="hidden" name="who" value="${it.who || ''}">`}
+    <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Entfernen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
+  async (f) => { await api.update('pack_items', it.id, { name: f.name.value.trim(), qty: f.qty.value.trim() || null, category: f.cat.value, ...(f.who && { who: f.who.value || null }) }); },
+  async () => { await api.remove('pack_items', it.id); },
+  (f) => { for (const b of f.querySelectorAll('[data-w]')) b.onclick = () => { f.who.value = b.dataset.w; f.querySelectorAll('[data-w]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; });
+}
+
+function packMenu(l) {
+  const items = packItemsOf(l.id);
+  dialog(`
+    <h2>${esc(l.title)}</h2>
+    <label>Name</label><input name="title" value="${esc(l.title)}" required>
+    ${l.is_template ? '' : `<div class="row"><div class="grow"><label>Von</label><input type="date" name="start" value="${l.start_date || ''}"></div><div class="grow"><label>Bis</label><input type="date" name="end" value="${l.end_date || ''}"></div></div>`}
+    <div class="menu-actions">
+      ${l.is_template ? '' : `<button type="button" class="secondary block" data-act="reset">${icon('reset', 16)} Alles wieder auf „nicht eingepackt“</button>
+      <button type="button" class="secondary block" data-act="savetpl">${icon('copy', 16)} Als Vorlage speichern</button>
+      <button type="button" class="secondary block" data-act="archive">${icon('archive', 16)} ${l.archived ? 'Aus dem Archiv holen' : 'Archivieren (Reise vorbei)'}</button>`}
+    </div>
+    <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
+  async (f) => { await api.update('pack_lists', l.id, { title: f.title.value.trim(), ...(f.start && { start_date: f.start.value || null, end_date: f.end.value || f.start.value || null }) }); },
+  async () => { if (!confirm(`„${l.title}“ mit ${items.length} Einträgen löschen?`)) throw new Error('Abgebrochen'); await api.remove('pack_lists', l.id); location.hash = '#pack'; },
+  (f) => {
+    for (const b of f.querySelectorAll('[data-act]')) b.onclick = () => guard(async () => {
+      const a = b.dataset.act;
+      if (a === 'reset') { for (const i of items.filter((x) => x.packed)) await api.update('pack_items', i.id, { packed: false, packed_by: null }); toast('Zurückgesetzt'); }
+      if (a === 'archive') { await api.update('pack_lists', l.id, { archived: !l.archived }); if (!l.archived) location.hash = '#pack'; }
+      if (a === 'savetpl') {
+        const name = prompt('Name der Vorlage', l.title); if (!name) return;
+        const [t] = await api.insert('pack_lists', [{ title: name.trim(), owner: l.owner, is_template: true, archived: false }]);
+        await api.insert('pack_items', items.map((i, k) => ({ list_id: t.id, name: i.name, category: i.category, qty: i.qty, who: i.who, packed: false, sort: k })));
+        toast('Vorlage gespeichert');
+      }
+      f.closest('dialog').close(); await guard(refresh); rerender();
+    });
+  });
+}
+
+function packPicker(l) {
+  const d = S.d, have = new Set(packItemsOf(l.id).map((i) => packKey(i.name))), sel = new Map();
+  const cats = packCats();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'picker';
+  dlg.innerHTML = `<form method="dialog">
+    <div class="row spread pk-top"><h2>Aus dem Katalog</h2><button type="button" class="secondary" data-x style="padding:8px 12px">Abbrechen</button></div>
+    <input class="pk-search" placeholder="Suchen …" autocomplete="off">
+    <div class="pk-list">${cats.map((c) => { const items = d.packCat.filter((x) => x.category === c);
+      return `<details data-c="${esc(c)}"><summary>${icon('chev', 16)}<span class="pk-ic">${icon(packIcon(c), 17)}</span><b>${esc(c)}</b><small class="pk-n"></small></summary>
+        <button type="button" class="pk-all">${icon('plus', 15)} Alle auswählen</button>
+        ${items.map((x) => `<button type="button" class="pk-it" data-n="${esc(x.name)}" data-c="${esc(c)}" aria-pressed="${have.has(packKey(x.name))}" ${have.has(packKey(x.name)) ? 'disabled' : ''}><span class="pk-b">${icon(have.has(packKey(x.name)) ? 'check' : 'plus', 15)}</span>${esc(x.name)}</button>`).join('')}</details>`; }).join('')}</div>
+    <button class="block pk-ok" value="ok">Hinzufügen</button></form>`;
+  document.body.append(dlg);
+  const f = $('form', dlg), ok = $('.pk-ok', dlg);
+  const count = () => {
+    ok.textContent = sel.size ? `${sel.size} ${sel.size === 1 ? 'Ding' : 'Dinge'} hinzufügen` : 'Fertig';
+    for (const det of dlg.querySelectorAll('details')) {
+      const bs = [...det.querySelectorAll('.pk-it')], n = bs.filter((b) => b.getAttribute('aria-pressed') === 'true').length;
+      $('.pk-n', det).textContent = `${n}/${bs.length}`;
+    }
+  };
+  const toggle = (b, on) => {
+    if (b.disabled) return; const k = packKey(b.dataset.n);
+    on = on ?? !sel.has(k);
+    if (on) sel.set(k, { name: b.dataset.n, category: b.dataset.c }); else sel.delete(k);
+    // gleiche Sache in anderen Kategorien mitschalten
+    for (const x of dlg.querySelectorAll('.pk-it')) if (packKey(x.dataset.n) === k && !x.disabled) { x.setAttribute('aria-pressed', on); $('.pk-b', x).innerHTML = icon(on ? 'check' : 'plus', 15); }
+    count();
+  };
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg || e.target.closest('[data-x]')) return dlg.close();
+    const it = e.target.closest('.pk-it'); if (it) return toggle(it);
+    const all = e.target.closest('.pk-all');
+    if (all) { const bs = [...all.parentElement.querySelectorAll('.pk-it:not([disabled])')]; const on = bs.some((b) => b.getAttribute('aria-pressed') !== 'true'); bs.forEach((b) => toggle(b, on)); }
+  });
+  $('.pk-search', dlg).oninput = (e) => {
+    const v = packKey(e.target.value);
+    for (const det of dlg.querySelectorAll('details')) {
+      let any = false;
+      for (const b of det.querySelectorAll('.pk-it')) { const m = !v || packKey(b.dataset.n).includes(v); b.hidden = !m; any ||= m; }
+      det.hidden = !any; det.open = !!v && any; $('.pk-all', det).hidden = !!v;
+    }
+  };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (sel.size) await guard(async () => {
+      const base = packItemsOf(l.id).length;
+      await api.insert('pack_items', [...sel.values()].map((x, k) => ({ list_id: l.id, name: x.name, category: x.category, packed: false, sort: base + k })));
+    });
+    dlg.close(); await guard(refresh); rerender();
+    if (sel.size) toast(`${sel.size} hinzugefügt`);
+  };
+  dlg.addEventListener('close', () => dlg.remove());
+  count(); dlg.showModal();
+}
+
+function renderPackCatalog() {
+  const d = S.d, cats = packCats(), qv = S.packQ || '';
+  app.innerHTML = `
+    <a class="backlink" href="#pack">${icon('back', 18)} Packen</a>
+    <h1>Katalog</h1>
+    <p class="muted" style="margin:-6px 4px 12px">Eure Sammlung für alle Packlisten. Ihr könnt beide Dinge ergänzen, umbenennen, verschieben oder löschen. Laufende Listen bleiben dabei unverändert.</p>
+    <div class="searchbar"><span>${icon('search', 18)}</span><input id="kq" placeholder="Suchen …" value="${esc(qv)}" autocomplete="off"></div>
+    <div id="klist">${cats.map((c) => { const items = d.packCat.filter((x) => x.category === c);
+      return `<details class="kcat" data-c="${esc(c)}"><summary>${icon('chev', 16)}<span class="pk-ic">${icon(packIcon(c), 17)}</span><b>${esc(c)}</b><small>${items.length}</small></summary>
+        <div class="card list">${items.map((x) => `<div class="task krow" data-kid="${x.id}"><div class="grow t">${esc(x.name)}</div><button class="x" data-kdel="${x.id}" aria-label="Löschen">${icon('x', 16)}</button></div>`).join('')}
+        <form class="kadd" data-c="${esc(c)}"><input placeholder="Neu in ${esc(c)} …" autocomplete="off"><button class="icon" aria-label="Hinzufügen">${icon('plus', 18)}</button></form></div></details>`; }).join('')}</div>
+    <button class="secondary block" id="kcat" style="margin-top:14px">${icon('plus', 17)} Neue Kategorie</button>`;
+  const filter = () => {
+    const v = packKey($('#kq').value); S.packQ = $('#kq').value;
+    for (const det of app.querySelectorAll('.kcat')) {
+      let any = false;
+      for (const r of det.querySelectorAll('.krow')) { const m = !v || packKey($('.t', r).textContent).includes(v); r.hidden = !m; any ||= m; }
+      det.hidden = !!v && !any; if (v) det.open = any;
+    }
+  };
+  $('#kq').oninput = filter; if (qv) filter();
+  for (const b of app.querySelectorAll('[data-kdel]')) b.onclick = (e) => { e.stopPropagation(); const x = d.packCat.find((c) => c.id == b.dataset.kdel);
+    guard(async () => { await api.remove('pack_catalog', x.id); S.d.packCat = S.d.packCat.filter((c) => c !== x); rerender(); toast(`„${x.name}“ gelöscht`); }); };
+  for (const r of app.querySelectorAll('[data-kid]')) r.onclick = () => { const x = d.packCat.find((c) => c.id == r.dataset.kid);
+    dialog(`<h2>Eintrag</h2><label>Name</label><input name="name" required value="${esc(x.name)}"><label>Kategorie</label><select name="cat">${cats.map((c) => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <div class="row" style="margin-top:18px"><button type="button" class="danger" data-del>Löschen</button><span class="grow"></span><button value="ok">Speichern</button></div>`,
+    async (f) => { await api.update('pack_catalog', x.id, { name: f.name.value.trim(), category: f.cat.value }); }, async () => { await api.remove('pack_catalog', x.id); }); };
+  for (const fm of app.querySelectorAll('.kadd')) fm.onsubmit = (e) => { e.preventDefault(); const n = $('input', fm).value.trim(); if (!n) return;
+    guard(async () => { const [c] = await api.insert('pack_catalog', [{ category: fm.dataset.c, name: n.charAt(0).toUpperCase() + n.slice(1), sort: 9999 }]); S.d.packCat.push(c); S.packOpen = fm.dataset.c; rerender(); }); };
+  if (S.packOpen) { const det = app.querySelector(`.kcat[data-c="${CSS.escape(S.packOpen)}"]`); if (det) { det.open = true; $('.kadd input', det).focus(); } S.packOpen = null; }
+  $('#kcat').onclick = () => dialog(`<h2>Neue Kategorie</h2><label>Name</label><input name="c" required placeholder="z. B. Hamburg-Wohnung"><label>Erster Eintrag</label><input name="n" required placeholder="z. B. Hausschlüssel">
+      <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok">Anlegen</button></div>`,
+    async (f) => { S.packOpen = f.c.value.trim(); await api.insert('pack_catalog', [{ category: f.c.value.trim(), name: f.n.value.trim(), sort: 9999 }]); });
+}
+
 function dialog(html, onSave, onDelete, setup) {
   const dlg = document.createElement('dialog');
   dlg.innerHTML = `<form method="dialog">${html}</form>`;

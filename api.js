@@ -1,3 +1,4 @@
+import { PACK_CATS } from './pack-catalog.js';
 import { CONFIG } from './config.js';
 import { SEED_ROOMS, seedTasks } from './seed.js';
 
@@ -67,7 +68,12 @@ function supabaseApi() {
         sb.from('inv_places').select('*').order('sort').range(0, 4999).then(must),
         sb.from('inv_items').select('*').range(0, 9999).then(must),
       ]);
-      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans, pitems, plists, life };
+      const [packCat, packLists, packItems] = await Promise.all([
+        all(() => sb.from('pack_catalog').select('*').order('sort').order('name')),
+        sb.from('pack_lists').select('*').order('created_at', { ascending: false }).then(must),
+        all(() => sb.from('pack_items').select('*').order('sort').order('created_at')),
+      ]).catch(() => [[], [], []]);
+      return { me, members, shop, staples, catalog, todos, places, items, rooms, tasks, sessions, sessionTasks, plans, pitems, plists, life, packCat, packLists, packItems };
     },
 
     insert: async (table, rows) => must(await sb.from(table).insert(rows).select()),
@@ -106,7 +112,7 @@ function supabaseApi() {
     // Live-Sync: bei jeder Änderung von Lilly/dir → onChange(table)
     subscribe(onChange) {
       const ch = sb.channel('hub');
-      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items', 'sessions', 'plans', 'tasks', 'planner_items', 'planner_lists']) {
+      for (const t of ['shop_items', 'shop_staples', 'todos', 'inv_places', 'inv_items', 'sessions', 'plans', 'tasks', 'planner_items', 'planner_lists', 'pack_lists', 'pack_items', 'pack_catalog']) {
         ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => onChange(t));
       }
       ch.subscribe();
@@ -192,7 +198,7 @@ function demoApi() {
   let db;
   const save = () => localStorage.setItem(KEY, JSON.stringify(db));
   const tbl = (t) => ({ shop_items: 'shop', shop_staples: 'staples', shop_catalog: 'catalog', todos: 'todos', inv_places: 'places', inv_items: 'items',
-    planner_items: 'pitems', planner_lists: 'plists' })[t];
+    planner_items: 'pitems', planner_lists: 'plists', pack_catalog: 'packCat', pack_lists: 'packLists', pack_items: 'packItems' })[t];
   const learn = (r) => {
     const key = r.name.trim().toLowerCase();
     const c = db.catalog.find((x) => x.key === key);
@@ -205,6 +211,7 @@ function demoApi() {
       if (!db) { db = fresh(); db.shop.forEach(learn); save(); }
       if (!db.places) Object.assign(db, { places: [], items: [] });
       if (!db.rooms) { Object.assign(db, demoClean()); save(); }
+      if (!db.packCat) { let n = 0; db.packCat = PACK_CATS.flatMap(([category, , items], ci) => items.map((name, i) => ({ id: ++n, category, name, sort: ci * 100 + i }))); db.packLists = []; db.packItems = []; save(); }
       if (!db.pitems || db.proutines) { delete db.proutines; delete db.plog; delete db.pgoals; Object.assign(db, demoPlanner()); save(); }
       return ME;
     },
