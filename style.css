@@ -747,3 +747,19 @@ dialog.areas { width: min(94vw, 520px); padding: 18px 16px 20px; }
   .homenext .task:nth-child(2) { display: none; }
   .topbar + p.muted { margin-top: 8px !important; }
 }
+
+/* Event-Listen in den To-Dos */
+.evbtn { width: 42px; height: 42px; border-radius: 50%; background: var(--surface) !important; color: var(--muted) !important; }
+.evsec { margin-top: 16px; padding: 14px 14px 10px; border-radius: 22px; background: color-mix(in srgb, var(--coral) 9%, var(--surface)); }
+.evhead { display: flex; align-items: center; gap: 10px; }
+.evic { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--coral) 20%, var(--bg)); color: var(--coral); flex: none; }
+.evhead b { display: block; font-size: 17px; letter-spacing: -.01em; }
+.evhead small { display: block; color: var(--muted); font-size: 13px; }
+.evsec .bar { margin: 10px 2px 10px; }
+.evsec .bar > i { background: var(--coral); transition: width .6s; }
+.evsec .card { margin: 0; background: var(--bg); }
+.evtxt { min-height: 140px; font-size: 17px; line-height: 1.45; }
+.evmic.rec { background: var(--coral) !important; color: #fff !important; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--coral) 25%, transparent); } }
+dialog .row > .chips { flex-wrap: nowrap; flex: none; }
+.evsec .task.todo .meta > span { display: none; }

@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='28';
+const VERSION='29';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -557,15 +557,21 @@ function renderTodos() {
   const base = openTodos().filter(match);
   const open = base.filter((t) => !bk || (t.bucket || 'soon') === bk).sort((a, b) => ((a.due_date || '9') + (a.due_time || '')).localeCompare((b.due_date || '9') + (b.due_time || '')) || a.created_at.localeCompare(b.created_at));
   const done = d.todos.filter((t) => t.done && match(t)).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
+  // Event-Listen (z. B. „Silvesterparty“) stehen ganz oben, bis alles erledigt ist
+  const evNames = [...new Set(open.filter((t) => t.list_title).map((t) => t.list_title))];
+  const events = evNames.map((n) => { const all = d.todos.filter((t) => t.list_title === n && match(t)), op = open.filter((t) => t.list_title === n);
+    return { n, op, done: all.filter((t) => t.done).length, total: all.length, due: op.map((t) => t.due_date).filter(Boolean).sort()[0] }; })
+    .sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+  const rest = open.filter((t) => !t.list_title);
   const byDate = [
-    ['Überfällig', open.filter((t) => t.due_date && t.due_date < today)],
-    ['Heute', open.filter((t) => t.due_date === today)],
-    ['Morgen', open.filter((t) => t.due_date === tomorrow)],
-    ['Nächste 7 Tage', open.filter((t) => t.due_date > tomorrow && t.due_date <= in7)],
-    ['Später', open.filter((t) => t.due_date > in7)],
-    ['Ohne Datum', open.filter((t) => !t.due_date)],
+    ['Überfällig', rest.filter((t) => t.due_date && t.due_date < today)],
+    ['Heute', rest.filter((t) => t.due_date === today)],
+    ['Morgen', rest.filter((t) => t.due_date === tomorrow)],
+    ['Nächste 7 Tage', rest.filter((t) => t.due_date > tomorrow && t.due_date <= in7)],
+    ['Später', rest.filter((t) => t.due_date > in7)],
+    ['Ohne Datum', rest.filter((t) => !t.due_date)],
   ].filter(([, l]) => l.length);
-  const byWeight = BUCKETS.map((b) => [b.name, open.filter((t) => (t.bucket || 'soon') === b.k), b]).filter(([, l]) => l.length);
+  const byWeight = BUCKETS.map((b) => [b.name, rest.filter((t) => (t.bucket || 'soon') === b.k), b]).filter(([, l]) => l.length);
   const buckets = grp === 'date' ? byDate : byWeight;
   todoRow.bk = grp === 'date';
   const tiles = `<div class="btiles tb">${BUCKETS.map((b) => { const n = base.filter((t) => (t.bucket || 'soon') === b.k).length;
@@ -574,9 +580,13 @@ function renderTodos() {
 
   app.innerHTML = `
     ${modeSwitch('shared')}
-    <div class="row spread"><h1>To-Dos</h1><button class="secondary" id="new" style="padding:9px 14px">${icon('plus', 17)} Neu</button></div>
+    <div class="row spread"><h1>To-Dos</h1><span class="row" style="gap:8px"><button class="x tool evbtn" id="evt" aria-label="Event-Liste anlegen" title="Event-Liste">${icon('party', 19)}</button><button class="secondary" id="new" style="padding:9px 14px">${icon('plus', 17)} Neu</button></span></div>
     <form id="quick" class="addbar"><input id="tq" placeholder="Schnell notieren …" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
     <div class="seg" style="margin-top:12px">${seg.map(([k, l]) => `<button data-f="${k}" aria-pressed="${f === k}" ${k === 'private' ? 'aria-label="Privat" style="flex:.55"' : ''}>${l}</button>`).join('')}</div>
+    ${events.map((e) => { const p = e.total ? Math.round((e.done / e.total) * 100) : 0;
+      return `<section class="evsec"><div class="evhead"><span class="evic">${icon('party', 18)}</span><div class="grow"><b>${esc(e.n)}</b><small>${e.due ? `bis ${esc(fmtDue({ due_date: e.due }))} · ` : ''}${e.done} von ${e.total} erledigt</small></div>
+        <button class="x" data-evadd="${esc(e.n)}" data-evdue="${e.due || ''}" aria-label="Mehr To-Dos für ${esc(e.n)}">${icon('plus', 18)}</button></div>
+        <div class="bar"><i style="width:${p}%"></i></div><div class="card list">${e.op.map(todoRow).join('')}</div></section>`; }).join('')}
     ${tiles}
     ${f === 'private' ? `<p class="muted small" style="margin:14px 4px 0">${icon('lock', 13, 'inl')} Nur du siehst diese To-Dos.</p>` : ''}
     <div class="row spread grpbar"><span class="muted small">${bk ? `Nur ${BK[bk].name} · <button class="linkbtn" data-tb="${bk}">alle zeigen</button>` : `${open.length} offen`}</span>
@@ -587,6 +597,8 @@ function renderTodos() {
 
   bindModeSwitch();
   $('#new').onclick = () => editTodo(null);
+  $('#evt').onclick = () => eventList();
+  for (const b of app.querySelectorAll('[data-evadd]')) b.onclick = () => eventList(b.dataset.evadd, b.dataset.evdue);
   $('#quick').onsubmit = (e) => {
     e.preventDefault();
     const title = $('#tq').value.trim(); if (!title) return;
@@ -602,6 +614,56 @@ function renderTodos() {
   for (const b of app.querySelectorAll('[data-tb]')) b.onclick = () => { S.todoBk = S.todoBk === b.dataset.tb ? null : b.dataset.tb; rerender(); };
   for (const b of app.querySelectorAll('[data-g]')) b.onclick = () => { ls('todoGroup', b.dataset.g); rerender(); };
   bindTodoRows();
+}
+
+// Event-Liste: Name + Termin, dann viele To-Dos auf einmal (gern per Sprache)
+const splitTodos = (txt) => txt.split(/\n|[.;!?]+(?:\s|$)|,\s*|\s+(?:und dann|dann noch|danach|außerdem|und noch|als nächstes)\s+/i)
+  .map((x) => x.trim().replace(/^(und|dann|noch)\s+/i, '').replace(/^./, (c) => c.toUpperCase())).filter((x) => x.length > 1);
+function eventList(name = '', due = '') {
+  const d = S.d, f0 = S.todoFilter;
+  const tomorrow = isoDay(addDays(new Date(), 1));
+  dialog(`
+    <h2>${name ? esc(name) : 'Event-Liste'}</h2>
+    ${name ? `<input type="hidden" name="title" value="${esc(name)}">` : `<label>Wofür?</label><input name="title" required placeholder="z. B. Silvesterparty">`}
+    <label>Bis wann?</label>
+    <div class="row" style="gap:8px"><div class="chips" style="margin:0">${[[TODAY(), 'Heute'], [tomorrow, 'Morgen']].map(([v, l]) => `<button type="button" class="chip" data-d="${v}" aria-pressed="${(due || TODAY()) === v}">${l}</button>`).join('')}</div>
+      <input type="date" name="due" value="${due || TODAY()}" style="flex:1"></div>
+    <label>Was ist zu tun?</label>
+    <textarea name="txt" rows="6" class="evtxt" placeholder="Einfach drauflos sprechen oder tippen: Getränke kaufen, Wohnung putzen, Playlist machen …"></textarea>
+    <div class="row" style="gap:10px;margin-top:10px">${SR ? `<button type="button" class="secondary evmic" id="evmic">${icon('mic', 18)} Sprechen</button>` : ''}<span class="muted small grow" id="evn">${SR ? '' : 'Tipp: Mikrofon auf der Tastatur nutzen'}</span></div>
+    ${name ? '' : `<label>Für wen?</label><div class="seg">${[['', 'Zusammen'], [d.me, d.meM.name], [d.other?.id, d.other?.name]].filter(([k]) => k !== undefined).map(([k, n]) => `<button type="button" data-ew="${k}" aria-pressed="${(f0 === 'me' ? d.me : f0 === 'other' ? d.other?.id : '') === k}">${esc(n)}</button>`).join('')}</div>`}
+    <input type="hidden" name="who" value="${f0 === 'me' ? d.me : f0 === 'other' ? d.other?.id || '' : ''}">
+    <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok" id="evok">Anlegen</button></div>`,
+  async (f) => {
+    const items = splitTodos(f.txt.value); if (!items.length) throw new Error('Bitte mindestens ein To-Do eintragen');
+    const title = f.title.value.trim(), assignee = name ? (d.todos.find((t) => t.list_title === name)?.assignee ?? null) : f.who.value || null;
+    const priv = name ? !!d.todos.find((t) => t.list_title === name && t.private) : f0 === 'private';
+    await api.insert('todos', items.map((t) => ({ title: t, list_title: title, due_date: f.due.value || null, bucket: 'urgent', category: 'Sonstiges', assignee: priv ? d.me : assignee, private: priv })));
+    setTimeout(() => toast(`${items.length} To-Dos für ${title}`), 300);
+  }, null,
+  (f) => {
+    const ta = f.txt, ok = $('#evok', f);
+    const upd = () => { const n = splitTodos(ta.value).length; ok.textContent = n ? `${n} To-Do${n === 1 ? '' : 's'} anlegen` : 'Anlegen'; ta.style.height = 'auto'; ta.style.height = Math.max(140, ta.scrollHeight) + 'px'; };
+    ta.oninput = upd;
+    for (const b of f.querySelectorAll('[data-d]')) b.onclick = () => { f.due.value = b.dataset.d; f.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    f.due.oninput = () => f.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.d === f.due.value));
+    for (const b of f.querySelectorAll('[data-ew]')) b.onclick = () => { f.who.value = b.dataset.ew; f.querySelectorAll('[data-ew]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    const mic = $('#evmic', f);
+    if (mic) {
+      let rec = null, base = '';
+      mic.onclick = () => {
+        if (rec) return rec.stop();
+        rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = true;
+        base = ta.value.trim() ? ta.value.trim() + '\n' : '';
+        rec.onresult = (e) => { ta.value = base + [...e.results].map((r) => r[0].transcript.trim()).join('\n'); upd(); };
+        rec.onerror = (e) => toast(e.error === 'not-allowed' ? 'Mikrofon nicht erlaubt – nutze das Mikrofon der Tastatur' : 'Spracherkennung: ' + e.error);
+        rec.onend = () => { rec = null; mic.classList.remove('rec'); mic.innerHTML = `${icon('mic', 18)} Sprechen`; };
+        rec.start(); mic.classList.add('rec'); mic.innerHTML = `${icon('mic', 18)} Stopp`;
+      };
+      f.closest('dialog').addEventListener('close', () => rec?.stop());
+    }
+    setTimeout(() => (name ? ta : f.title).focus(), 50);
+  });
 }
 
 function editTodo(t) {
