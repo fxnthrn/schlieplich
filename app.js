@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='27';
+const VERSION='28';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -171,10 +171,10 @@ async function boot() {
   }
   tabs.hidden = false;
   tabs.querySelector('[data-tab="todos"]').onclick = (e) => { e.preventDefault(); location.hash = ls('todoMode') === 'shared' ? '#todos' : '#plan'; };
-  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', pack: 'luggage', clean: 'clean', save: 'piggy' }[a.dataset.tab], 22));
+  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', clean: 'clean', save: 'piggy' }[a.dataset.tab], 23));
   // Desktop-Seitenleiste: Marke oben, Lebensplanung + Einstellungen unten (am Handy ausgeblendet)
   tabs.insertAdjacentHTML('afterbegin', `<a class="side-brand" href="#home" aria-label="Schlieplich">${wordmark()}</a>`);
-  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="#inv" data-tab="inv">${icon('box', 23)}Inventar</a><a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
+  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="#pack" data-tab="pack">${icon('luggage', 23)}Packen</a><a class="side-only" href="#inv" data-tab="inv">${icon('box', 23)}Inventar</a><a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
     <a class="side-only side-me" href="#more" data-tab="more"><span class="avatar" style="background:${esc(S.d.meM.color)}">${esc(S.d.meM.name.slice(0, 1).toUpperCase())}</span>${esc(S.d.meM.name)}<small>Einstellungen</small></a>`);
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
@@ -330,25 +330,17 @@ function renderHome() {
   const doneWeek = d.todos.filter((t) => t.done && now - new Date(t.done_at) < 7 * DAY);
   const byDue = (a, b) => (a.due_date + (a.due_time || '')).localeCompare(b.due_date + (b.due_time || ''));
   const due = open.filter((t) => t.due_date && t.due_date <= TODAY() && isMine(t)).sort(byDue);
-  const week = open.filter((t) => t.due_date && t.due_date > TODAY() && t.due_date <= isoDay(addDays(new Date(), 7))).sort(byDue);
+  const next = open.filter((t) => t.due_date && t.due_date <= isoDay(addDays(new Date(), 7)) && isMine(t)).sort(byDue);
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
-  // Wer hat diese Woche was geschafft?
-  const people = d.members.map((m) => ({
-    m, todos: doneWeek.filter((t) => t.done_by === m.id).length,
-    shop: d.shop.filter((i) => i.checked && i.checked_by === m.id && now - new Date(i.checked_at) < 7 * DAY).length,
-  }));
-  const max = Math.max(1, ...people.map((p) => Math.max(p.todos, p.shop)));
-  const placesN = d.places.length, itemsN = d.items.length;
-  const nav = (href, ic, name, meta, tint) => `
-    <a class="nav tint-${tint}" href="${href}"><span class="ico">${icon(ic, 19)}</span>
-      <span class="grow"><div class="name">${name}</div><div class="meta">${meta}</div></span>
-      ${icon(href.startsWith('..') ? 'ext' : 'chev', 18, 'chev')}</a>`;
+  const goals = d.saveGoals.filter((g) => !g.archived), g = goals.find((x) => x.id === ls('saveGoal')) || goals[0];
+  const gs = g ? goalSum(g) : 0;
   app.innerHTML = `
     <div class="glow"></div>
     ${DEMO ? '<div class="banner">Demo-Modus · Daten bleiben nur in diesem Browser</div>' : ''}
-    <div class="topbar">${wordmark()}<a class="avatar" href="#more" style="background:${esc(d.meM.color)}">${esc(d.meM.name.slice(0, 1).toUpperCase())}</a></div>
-    <p class="muted small" style="margin:22px 0 0">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-    <h1>${hi}, <span class="accent">${esc(d.meM.name)}</span></h1>
+    <div class="topbar">${wordmark()}<span class="row" style="gap:10px"><button class="areasbtn" id="areas" aria-label="Alle Bereiche">${icon('grid', 21)}</button>
+      <a class="avatar" href="#more" style="background:${esc(d.meM.color)}">${esc(d.meM.name.slice(0, 1).toUpperCase())}</a></span></div>
+    <p class="muted small" style="margin:16px 0 0">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+    <h1 class="hi">${hi}, <span class="accent">${esc(d.meM.name)}</span></h1>
     <div class="stats">
       <a class="card stat tint-violet" href="#shop"><div class="label">${icon('cart', 15)} Einkauf</div>
         <div class="val" data-count="${shopOpen}">${shopOpen}</div><div class="sub">${inCart ? `${inCart} schon im Wagen` : 'auf der Liste'}</div>
@@ -358,32 +350,38 @@ function renderHome() {
         <div class="bar"><i style="--w:${pct(doneWeek.length, doneWeek.length + open.length)}%"></i></div></a>
     </div>
     <div class="dcols"><div class="dmain">
-    ${myDayCard()}
-    ${due.length ? `<h2>Gemeinsam fällig</h2><div class="card list">${due.slice(0, 6).map(todoRow).join('')}</div>` : ''}
-    ${week.length ? `<h2>Nächste 7 Tage</h2><div class="card list">${week.slice(0, 5).map(todoRow).join('')}</div>` : ''}
+    <a class="card myplan homeplan" href="#plan"><div class="minis">${BUCKETS.map((b) => `<span class="mini tint-${b.tint}"><span class="bic">${icon(b.ic, 15)}</span><b class="num">${bucketItems(b.k).filter((i) => !i.done).length}</b></span>`).join('')}</div><span class="hp-l">Mein Planer ${icon('chev', 14)}</span></a>
+    ${g ? `<a class="card homesave" href="#save">${ring(gs / g.target, 46, 6, 'var(--mint)', `<span>${esc(g.emoji || '🎯')}</span>`)}
+      <span class="grow"><b>${esc(g.title)}</b><small>${euro(gs)} von ${euro(g.target)} gespart</small></span>${icon('chev', 16, 'chev')}</a>` : ''}
     </div><div class="dside">
-    <h2>Diese Woche</h2>
-    <div class="card people">
-      ${people.map((p) => `
-        <div class="person">
-          <div class="row spread"><span class="row" style="gap:8px"><span class="legend-dot" style="background:${esc(p.m.color)}"></span><b>${esc(p.m.name)}</b></span>
-            <span class="muted small"><span class="n" data-count="${p.todos}">${p.todos}</span> To-Dos · <span class="n" data-count="${p.shop}">${p.shop}</span> Einkäufe</span></div>
-          <div class="bar" style="--tc:${esc(p.m.color)}"><i style="--w:${pct(p.todos, max)}%"></i></div>
-          <div class="bar" style="--tc:${esc(p.m.color)};opacity:.45;margin-top:5px;height:4px"><i style="--w:${pct(p.shop, max)}%"></i></div>
-        </div>`).join('')}
-      <div class="muted small">Oben To-Dos, unten abgehakte Einkäufe · letzte 7 Tage</div>
-    </div>
-    <h2>Bereiche</h2>
-    <div class="card list">
-      ${nav('#shop', 'cart', 'Einkauf', 'Liste und Stammartikel', 'violet')}
-      ${nav('#todos', 'todo', 'To-Dos', 'Termine, Wohnung, Reisen …', 'coral')}
-      ${nav('#inv', 'box', 'Inventar', placesN ? `${placesN} Orte · ${itemsN} Dinge` : 'Wo ist was?', 'sky')}
-      ${nav('#clean', 'clean', 'Putzen', cleanMeta(), 'mint')}
-      ${nav('#save', 'piggy', 'Sparen', saveMeta(), 'mint')}
-      ${nav('#pack', 'luggage', 'Packen', packMeta(), 'coral')}
-      ${nav('leben/', 'route', 'Lebensplanung', lifeMeta(), 'violet')}
-    </div></div></div>`;
-  bindTodoRows();
+    <div class="row spread" style="margin-top:18px"><h2 style="margin:0">Als Nächstes</h2>${next.length > 3 ? `<a class="muted small" href="#todos">+${next.length - 3} weitere</a>` : ''}</div>
+    ${next.length ? `<div class="card list homenext">${next.slice(0, 3).map(todoRow).join('')}</div>` : `<p class="muted" style="margin:8px 4px">Diese Woche ist nichts fällig. 🎉</p>`}
+    </div></div>`;
+  $('#areas').onclick = openAreas;
+  bindTodoRows(); animRings();
+}
+
+function openAreas() {
+  const d = S.d;
+  const tile = (href, ic, name, meta, tint) => `<a class="atile tint-${tint}" href="${href}"><span class="ico">${icon(ic, 20)}</span><b>${name}</b><small>${meta}</small></a>`;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'areas';
+  dlg.innerHTML = `<div class="row spread"><h2 style="margin:0">Bereiche</h2><button class="secondary" data-x aria-label="Schließen" style="padding:8px 10px">${icon('x', 18)}</button></div>
+    <div class="agrid">
+      ${tile('#shop', 'cart', 'Einkauf', `${d.shop.filter((i) => !i.checked).length} auf der Liste`, 'violet')}
+      ${tile('#todos', 'todo', 'To-Dos', `${openTodos().length} offen`, 'coral')}
+      ${tile('#plan', 'listcheck', 'Mein Planer', 'nur für dich', 'violet')}
+      ${tile('#clean', 'clean', 'Putzen', cleanMeta(), 'mint')}
+      ${tile('#save', 'piggy', 'Sparen', saveMeta(), 'mint')}
+      ${tile('#pack', 'luggage', 'Packen', packMeta(), 'coral')}
+      ${tile('#inv', 'box', 'Inventar', d.places.length ? `${d.places.length} Orte · ${d.items.length} Dinge` : 'Wo ist was?', 'sky')}
+      ${tile('leben/', 'route', 'Lebens&shy;planung', lifeMeta(), 'violet')}
+      ${tile('#more', 'settings', 'Einstel&shy;lungen', 'Farben, Passwort', 'sky')}
+    </div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-x]') || e.target.closest('a')) dlg.close(); });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
 }
 
 // ------------------------------------------------------------
