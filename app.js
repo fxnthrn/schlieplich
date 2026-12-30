@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='30';
+const VERSION='31';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -617,8 +617,25 @@ function renderTodos() {
 }
 
 // Event-Liste: Name + Termin, dann viele To-Dos auf einmal (gern per Sprache)
-const splitTodos = (txt) => txt.split(/\n|[.;!?]+(?:\s|$)|,\s*|\s+(?:und dann|dann noch|danach|außerdem|und noch|als nächstes)\s+/i)
-  .map((x) => x.trim().replace(/^(und|dann|noch)\s+/i, '').replace(/^./, (c) => c.toUpperCase())).filter((x) => x.length > 1);
+const TODO_STOP = new Set(['einen', 'den', 'dem', 'denen', 'allen', 'seinen', 'meinen', 'deinen', 'unseren', 'euren', 'ihren', 'diesen', 'jenen', 'welchen', 'keinen', 'vielen', 'wenigen', 'anderen', 'beiden', 'eben', 'oben', 'unten', 'neben', 'zwischen', 'wegen', 'gegen', 'trocken', 'morgen', 'zusammen', 'draußen', 'drinnen', 'außen', 'innen', 'hinten', 'vorn', 'ganzen', 'kleinen', 'großen', 'neuen', 'alten', 'guten', 'leeren', 'vollen', 'frischen', 'warmen', 'kalten', 'roten', 'grünen', 'weißen', 'schwarzen', 'letzten', 'nächsten', 'ersten']);
+const ADJ_END = /(ischen|igen|lichen|baren|losen|sten|eten)$/;
+const FILLER = /^(und|dann|noch|mal|auch|bitte|außerdem|also|ähm|äh)\s+/i;
+// Zerlegt diktierten Text in einzelne To-Dos: an Satzzeichen, Zeilen, „und dann“ usw.
+// und – wenn nichts davon gesagt wurde – hinter Verben am Ende einer Phrase („Soundanlage abholen“).
+const splitTodos = (txt) => {
+  const out = [];
+  for (const part of txt.split(/\n|[.;!?]+(?:\s|$)|,\s*|\s+(?:und dann|dann noch|danach|außerdem|und noch|als nächstes|nächstes)\s+/i)) {
+    let cur = [];
+    for (const w of part.trim().split(/\s+/).filter(Boolean)) {
+      cur.push(w);
+      const bare = w.replace(/[^a-zäöüß-]/gi, '');
+      const isVerb = /^[a-zäöüß][a-zäöüß-]{2,}(en|ern|eln)$/.test(bare) && !TODO_STOP.has(bare.toLowerCase()) && (!ADJ_END.test(bare) || /(w|m|f|z|t)ischen$/.test(bare));
+      if (isVerb && cur.slice(0, -1).some((x) => /^[A-ZÄÖÜ0-9]/.test(x))) { out.push(cur.join(' ')); cur = []; }
+    }
+    if (cur.length) out.push(cur.join(' '));
+  }
+  return out.map((x) => { let y = x.trim(); while (FILLER.test(y)) y = y.replace(FILLER, ''); return y.replace(/^./, (c) => c.toUpperCase()); }).filter((x) => x.length > 1);
+};
 function eventList(name = '', due = '') {
   const d = S.d, f0 = S.todoFilter;
   const tomorrow = isoDay(addDays(new Date(), 1));
@@ -631,7 +648,8 @@ function eventList(name = '', due = '') {
     <label>Was ist zu tun?</label>
     <textarea name="txt" rows="6" class="evtxt" placeholder="Einfach drauflos sprechen oder tippen: Getränke kaufen, Wohnung putzen, Playlist machen …"></textarea>
     ${SR ? `<div class="row" style="gap:10px;margin-top:10px"><button type="button" class="secondary evmic" id="evmic">${icon('mic', 18)} Sprechen</button></div>`
-      : `<p class="dictate-hint">${icon('mic', 16)} <span>Zum Sprechen ins Feld tippen und auf der Tastatur unten rechts das <b>Mikrofon</b> antippen. Einfach alles nacheinander aufzählen.</span></p>`}
+      : `<p class="dictate-hint">${icon('mic', 16)} <span>Ins Feld tippen, auf der Tastatur das <b>Mikrofon</b> antippen und lossprechen. Am sichersten: nach jedem To-do <b>„Punkt“</b> sagen.</span></p>`}
+    <ol class="evprev" id="evprev"></ol>
     ${name ? '' : `<label>Für wen?</label><div class="seg">${[['', 'Zusammen'], [d.me, d.meM.name], [d.other?.id, d.other?.name]].filter(([k]) => k !== undefined).map(([k, n]) => `<button type="button" data-ew="${k}" aria-pressed="${(f0 === 'me' ? d.me : f0 === 'other' ? d.other?.id : '') === k}">${esc(n)}</button>`).join('')}</div>`}
     <input type="hidden" name="who" value="${f0 === 'me' ? d.me : f0 === 'other' ? d.other?.id || '' : ''}">
     <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok" id="evok">Anlegen</button></div>`,
@@ -644,7 +662,13 @@ function eventList(name = '', due = '') {
   }, null,
   (f) => {
     const ta = f.txt, ok = $('#evok', f);
-    const upd = () => { const n = splitTodos(ta.value).length; ok.textContent = n ? `${n} To-Do${n === 1 ? '' : 's'} anlegen` : 'Anlegen'; ta.style.height = 'auto'; ta.style.height = Math.max(140, ta.scrollHeight) + 'px'; };
+    const prev = $('#evprev', f);
+    const upd = () => {
+      const it = splitTodos(ta.value), n = it.length;
+      ok.textContent = n ? `${n} To-Do${n === 1 ? '' : 's'} anlegen` : 'Anlegen';
+      prev.innerHTML = n ? `<li class="evp-h">So wird aufgeteilt. Falsch getrennt? Setz im Text ein Komma oder einen Punkt.</li>${it.map((x) => `<li>${esc(x)}</li>`).join('')}` : '';
+      ta.style.height = 'auto'; ta.style.height = Math.max(120, Math.min(260, ta.scrollHeight)) + 'px';
+    };
     ta.oninput = upd;
     for (const b of f.querySelectorAll('[data-d]')) b.onclick = () => { f.due.value = b.dataset.d; f.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
     f.due.oninput = () => f.querySelectorAll('[data-d]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.d === f.due.value));
