@@ -763,3 +763,6 @@ dialog.areas { width: min(94vw, 520px); padding: 18px 16px 20px; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--coral) 25%, transparent); } }
 dialog .row > .chips { flex-wrap: nowrap; flex: none; }
 .evsec .task.todo .meta > span { display: none; }
+.dictate-hint { display: flex; gap: 8px; align-items: flex-start; margin: 10px 2px 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.dictate-hint .ic { flex: none; margin-top: 1px; color: var(--coral); }
+dialog .row > input[type="date"] { min-width: 0; width: 0; }

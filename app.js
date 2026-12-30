@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='29';
+const VERSION='30';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -630,7 +630,8 @@ function eventList(name = '', due = '') {
       <input type="date" name="due" value="${due || TODAY()}" style="flex:1"></div>
     <label>Was ist zu tun?</label>
     <textarea name="txt" rows="6" class="evtxt" placeholder="Einfach drauflos sprechen oder tippen: Getränke kaufen, Wohnung putzen, Playlist machen …"></textarea>
-    <div class="row" style="gap:10px;margin-top:10px">${SR ? `<button type="button" class="secondary evmic" id="evmic">${icon('mic', 18)} Sprechen</button>` : ''}<span class="muted small grow" id="evn">${SR ? '' : 'Tipp: Mikrofon auf der Tastatur nutzen'}</span></div>
+    ${SR ? `<div class="row" style="gap:10px;margin-top:10px"><button type="button" class="secondary evmic" id="evmic">${icon('mic', 18)} Sprechen</button></div>`
+      : `<p class="dictate-hint">${icon('mic', 16)} <span>Zum Sprechen ins Feld tippen und auf der Tastatur unten rechts das <b>Mikrofon</b> antippen. Einfach alles nacheinander aufzählen.</span></p>`}
     ${name ? '' : `<label>Für wen?</label><div class="seg">${[['', 'Zusammen'], [d.me, d.meM.name], [d.other?.id, d.other?.name]].filter(([k]) => k !== undefined).map(([k, n]) => `<button type="button" data-ew="${k}" aria-pressed="${(f0 === 'me' ? d.me : f0 === 'other' ? d.other?.id : '') === k}">${esc(n)}</button>`).join('')}</div>`}
     <input type="hidden" name="who" value="${f0 === 'me' ? d.me : f0 === 'other' ? d.other?.id || '' : ''}">
     <div class="row" style="margin-top:18px"><span class="grow"></span><button value="ok" id="evok">Anlegen</button></div>`,
@@ -652,12 +653,14 @@ function eventList(name = '', due = '') {
     if (mic) {
       let rec = null, base = '';
       mic.onclick = () => {
-        if (rec) return rec.stop();
+        const reset = () => { rec = null; mic.classList.remove('rec'); mic.innerHTML = `${icon('mic', 18)} Sprechen`; };
+        if (rec) { try { rec.abort(); } catch {} return reset(); }
         rec = new SR(); rec.lang = 'de-DE'; rec.interimResults = true; rec.continuous = true;
+        let got = false; setTimeout(() => { if (rec && !got) { try { rec.abort(); } catch {} reset(); toast('Keine Sprache erkannt. Nutze das Mikrofon der Tastatur.'); } }, 8000);
         base = ta.value.trim() ? ta.value.trim() + '\n' : '';
-        rec.onresult = (e) => { ta.value = base + [...e.results].map((r) => r[0].transcript.trim()).join('\n'); upd(); };
+        rec.onresult = (e) => { got = true; ta.value = base + [...e.results].map((r) => r[0].transcript.trim()).join('\n'); upd(); };
         rec.onerror = (e) => toast(e.error === 'not-allowed' ? 'Mikrofon nicht erlaubt – nutze das Mikrofon der Tastatur' : 'Spracherkennung: ' + e.error);
-        rec.onend = () => { rec = null; mic.classList.remove('rec'); mic.innerHTML = `${icon('mic', 18)} Sprechen`; };
+        rec.onend = reset;
         rec.start(); mic.classList.add('rec'); mic.innerHTML = `${icon('mic', 18)} Stopp`;
       };
       f.closest('dialog').addEventListener('close', () => rec?.stop());
@@ -1590,7 +1593,10 @@ function bindPhoto(p) {
 }
 
 // ---------- Schnell erfassen: tippen oder sprechen ----------
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// iOS liefert in Web-Apps keine Ergebnisse (Mikrofon-Abfrage kommt, aber kein Text, Stopp hängt).
+// Dort deshalb das Diktier-Mikrofon der Tastatur nutzen.
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const SR = IS_IOS ? null : window.SpeechRecognition || window.webkitSpeechRecognition;
 const NUMS = { ein: 1, eine: 1, einen: 1, zwei: 2, drei: 3, vier: 4, fünf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9, zehn: 10, paar: 'ein paar', viele: 'viele' };
 function parseThings(text) {
   return text.split(/\s*(?:,|;|\n|\.\s| und | sowie | plus | außerdem )\s*/i).map((s) => s.trim().replace(/\.$/, '')).filter(Boolean).map((s) => {
