@@ -673,3 +673,14 @@ dialog.picker .pk-it .grow { flex: 1; }
 .btiles.tb .btile .bn { position: static !important; font-size: 18px; }
 .task.todo .meta:empty { display: none; }
 .task.todo .meta { gap: 8px; }
+
+/* iOS: Nur der Inhalt scrollt, die Seite selbst steht still.
+   Sonst zieht iOS beim Scrollen die ganze App samt unterer Leiste mit. */
+@media (max-width: 979px) {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  #app {
+    position: fixed; inset: 0; max-width: none; margin: 0;
+    overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;
+    padding-left: max(20px, calc((100% - 560px) / 2)); padding-right: max(20px, calc((100% - 560px) / 2));
+  }
+}

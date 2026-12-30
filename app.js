@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='25';
+const VERSION='26';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -201,7 +201,7 @@ function route() {
   ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), plan: () => renderPlanner(arg, arg2), inv: () => renderInv(arg), pack: () => renderPack(arg), more: renderMore }[view] || renderHome)();
   animate(full);
   loadPhotos();
-  if (full) scrollTo(0, 0);
+  if (full) { scrollTo(0, 0); app.scrollTo(0, 0); }
   route.keep = false;
 }
 
