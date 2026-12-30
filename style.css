@@ -668,3 +668,8 @@ dialog.picker .pk-it .grow { flex: 1; }
 .emojiin { text-align: center; font-size: 22px; }
 .datesrow[hidden] { display: none !important; }
 @media (min-width: 980px) { .lcard { width: 200px; } #lib { columns: 2; column-gap: 22px; } #lib .az { break-inside: avoid; } }
+/* To-Dos reduziert: Gewicht-Kacheln nur Symbol + Zahl */
+.btiles.tb .btile { flex-direction: row !important; align-items: center; justify-content: center; gap: 8px; padding: 10px 8px !important; }
+.btiles.tb .btile .bn { position: static !important; font-size: 18px; }
+.task.todo .meta:empty { display: none; }
+.task.todo .meta { gap: 8px; }

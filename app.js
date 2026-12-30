@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='24';
+const VERSION='25';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -521,14 +521,14 @@ async function setStaple(item, on) {
 // To-Dos
 // ------------------------------------------------------------
 function todoRow(t) {
-  const who = t.assignee ? member(t.assignee) : null;
   const overdue = !t.done && t.due_date && t.due_date < TODAY();
   return `
     <div class="task todo ${t.done ? 'done' : ''}" data-id="${t.id}">
       <div class="box">${t.done ? icon('check') : ''}</div>
       <div class="grow">
         <div class="t">${esc(t.title)}</div>
-        <div class="meta">${todoRow.bk ? `<span class="bkt tint-${BK[t.bucket || 'soon'].tint}" title="${BK[t.bucket || 'soon'].name}">${icon(BK[t.bucket || 'soon'].ic, 13)}</span>` : ''}${catIcon(t.category)}${t.due_date ? `<span class="${overdue ? 'warn' : ''}">${esc(fmtDue(t))}</span><span>·</span>` : ''}${t.private ? `${icon('lock')}Privat` : who ? `<span class="dot" style="background:${esc(who.color)}"></span>${esc(nameOf(t.assignee))}` : 'Zusammen'}${t.note ? `<span>·</span>${icon('note')}` : ''}</div>
+        ${(() => { const m = [todoRow.bk ? `<span class="bkt tint-${BK[t.bucket || 'soon'].tint}" title="${BK[t.bucket || 'soon'].name}">${icon(BK[t.bucket || 'soon'].ic, 13)}</span>` : '', t.due_date ? `<span class="${overdue ? 'warn' : ''}">${esc(fmtDue(t))}</span>` : '', t.private ? icon('lock', 13) : '', t.note ? icon('note', 13) : ''].filter(Boolean);
+          return m.length ? `<div class="meta">${m.join('')}</div>` : ''; })()}
       </div>
     </div>`;
 }
@@ -553,7 +553,7 @@ async function toggleTodo(t, row) {
 function renderTodos() {
   const d = S.d, f = S.todoFilter, today = TODAY(), in7 = isoDay(addDays(new Date(), 7)), tomorrow = isoDay(addDays(new Date(), 1));
   const match = (t) => (f === 'all' || (f === 'me' && t.assignee === d.me && !t.private) || (f === 'other' && t.assignee === d.other?.id) || (f === 'both' && !t.assignee) || (f === 'private' && t.private))
-    && (!S.todoCat || t.category === S.todoCat);
+    ;
   const grp = ls('todoGroup') || 'weight', bk = S.todoBk;
   const base = openTodos().filter(match);
   const open = base.filter((t) => !bk || (t.bucket || 'soon') === bk).sort((a, b) => ((a.due_date || '9') + (a.due_time || '')).localeCompare((b.due_date || '9') + (b.due_time || '')) || a.created_at.localeCompare(b.created_at));
@@ -570,7 +570,7 @@ function renderTodos() {
   const buckets = grp === 'date' ? byDate : byWeight;
   todoRow.bk = grp === 'date';
   const tiles = `<div class="btiles tb">${BUCKETS.map((b) => { const n = base.filter((t) => (t.bucket || 'soon') === b.k).length;
-    return `<button class="btile tint-${b.tint} ${bk === b.k ? 'sel' : ''}" data-tb="${b.k}" aria-pressed="${bk === b.k}"><span class="bic">${icon(b.ic, 18)}</span><span class="grow"><b>${b.name}</b></span><span class="bn num">${n}</span></button>`; }).join('')}</div>`;
+    return `<button class="btile tint-${b.tint} ${bk === b.k ? 'sel' : ''}" data-tb="${b.k}" aria-pressed="${bk === b.k}" aria-label="${b.name}: ${n}" title="${b.name}"><span class="bic">${icon(b.ic, 18)}</span><span class="bn num">${n}</span></button>`; }).join('')}</div>`;
   const seg = [['all', 'Alle'], ['me', esc(d.meM.name)], ['other', esc(d.other?.name || 'Partner')], ['both', 'Zusammen'], ['private', icon('lock', 16)]];
 
   app.innerHTML = `
@@ -579,12 +579,11 @@ function renderTodos() {
     <form id="quick" class="addbar"><input id="tq" placeholder="Schnell notieren …" autocomplete="off" enterkeyhint="done"><button class="icon" aria-label="Hinzufügen">${icon('plus', 22)}</button></form>
     <div class="seg" style="margin-top:12px">${seg.map(([k, l]) => `<button data-f="${k}" aria-pressed="${f === k}" ${k === 'private' ? 'aria-label="Privat" style="flex:.55"' : ''}>${l}</button>`).join('')}</div>
     ${tiles}
-    <div class="chips scroll">${TODO_CATS.map(([c, i]) => `<button class="chip" data-c="${esc(c)}" aria-pressed="${S.todoCat === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
     ${f === 'private' ? `<p class="muted small" style="margin:14px 4px 0">${icon('lock', 13, 'inl')} Nur du siehst diese To-Dos.</p>` : ''}
     <div class="row spread grpbar"><span class="muted small">${bk ? `Nur ${BK[bk].name} · <button class="linkbtn" data-tb="${bk}">alle zeigen</button>` : `${open.length} offen`}</span>
       <div class="seg mini2">${[['weight', 'Gewicht'], ['date', 'Datum']].map(([k, l]) => `<button data-g="${k}" aria-pressed="${grp === k}">${l}</button>`).join('')}</div></div>
-    ${buckets.length ? '<div class="dgrid">' + buckets.map(([h, l, b]) => `<section class="grp">${b ? `<h3 class="bh tint-${b.tint}">${icon(b.ic, 14, 'inl')} ${h}<small>${b.sub}</small></h3>` : `<h3 class="${h === 'Überfällig' ? 'warn' : ''}">${h}</h3>`}<div class="card list">${l.map(todoRow).join('')}</div></section>`).join('') + '</div>'
-      : `<div class="empty">${icon('check', 32)}<p>Nichts offen${f !== 'all' || S.todoCat || bk ? ' in diesem Filter' : ''}.</p></div>`}
+    ${buckets.length ? '<div class="dgrid">' + buckets.map(([h, l, b]) => `<section class="grp">${b ? `<h3 class="bh tint-${b.tint}">${icon(b.ic, 14, 'inl')} ${h}</h3>` : `<h3 class="${h === 'Überfällig' ? 'warn' : ''}">${h}</h3>`}<div class="card list">${l.map(todoRow).join('')}</div></section>`).join('') + '</div>'
+      : `<div class="empty">${icon('check', 32)}<p>Nichts offen${f !== 'all' || bk ? ' in diesem Filter' : ''}.</p></div>`}
     ${done.length ? `<details><summary>${icon('chev', 16)} Erledigt · ${done.length}</summary><div class="card list">${done.slice(0, 30).map(todoRow).join('')}</div></details>` : ''}`;
 
   bindModeSwitch();
@@ -595,7 +594,7 @@ function renderTodos() {
     const priv = f === 'private';
     const assignee = f === 'me' || priv ? d.me : f === 'other' ? d.other?.id : null;
     guard(async () => {
-      const [row] = await api.insert('todos', [{ title, category: S.todoCat || 'Sonstiges', assignee, private: priv, bucket: bk || 'soon' }]);
+      const [row] = await api.insert('todos', [{ title, category: 'Sonstiges', assignee, private: priv, bucket: bk || 'soon' }]);
       S.d.todos.push(row); rerender(); $('#tq').focus();
       toast('Notiert', { label: 'Details', fn: () => editTodo(row) });
     });
@@ -603,13 +602,12 @@ function renderTodos() {
   for (const b of app.querySelectorAll('[data-f]')) b.onclick = () => { S.todoFilter = b.dataset.f; rerender(); };
   for (const b of app.querySelectorAll('[data-tb]')) b.onclick = () => { S.todoBk = S.todoBk === b.dataset.tb ? null : b.dataset.tb; rerender(); };
   for (const b of app.querySelectorAll('[data-g]')) b.onclick = () => { ls('todoGroup', b.dataset.g); rerender(); };
-  for (const b of app.querySelectorAll('[data-c]')) b.onclick = () => { S.todoCat = S.todoCat === b.dataset.c ? null : b.dataset.c; rerender(); };
   bindTodoRows();
 }
 
 function editTodo(t) {
   const d = S.d, isNew = !t;
-  t = t || { title: '', bucket: S.todoBk || 'soon', category: S.todoCat || 'Sonstiges', private: S.todoFilter === 'private', assignee: ['me', 'private'].includes(S.todoFilter) ? d.me : S.todoFilter === 'other' ? d.other?.id : null };
+  t = t || { title: '', bucket: S.todoBk || 'soon', category: 'Sonstiges', private: S.todoFilter === 'private', assignee: ['me', 'private'].includes(S.todoFilter) ? d.me : S.todoFilter === 'other' ? d.other?.id : null };
   const mayPrivate = isNew || t.created_by === d.me;
   const who = [[d.me, d.meM.name], [d.other?.id, d.other?.name], ['', 'Zusammen']].filter(([id]) => id !== undefined);
   dialog(`
@@ -620,10 +618,9 @@ function editTodo(t) {
     </div><input type="hidden" name="assignee" value="${t.assignee || ''}">
     <label>Wie dringend?</label>
     <div class="bpick">${BUCKETS.map((b) => `<button type="button" class="tint-${b.tint}" data-bk="${b.k}" aria-pressed="${(t.bucket || 'soon') === b.k}">
-      <span class="bic">${icon(b.ic, 17)}</span><span><b>${b.name}</b><small>${b.sub}</small></span></button>`).join('')}</div>
+      <span class="bic">${icon(b.ic, 17)}</span><span><b>${b.name}</b></span></button>`).join('')}</div>
     <input type="hidden" name="bucket" value="${t.bucket || 'soon'}">
-    <label>Kategorie</label><div class="chips">${TODO_CATS.map(([c, i]) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${t.category === c}">${icon(i)} ${esc(c)}</button>`).join('')}</div>
-    <input type="hidden" name="category" value="${esc(t.category)}">
+    <input type="hidden" name="category" value="${esc(t.category || 'Sonstiges')}">
     <div class="row"><div class="grow"><label>Datum</label><input type="date" name="due_date" value="${t.due_date || ''}"></div>
       <div style="width:40%"><label>Uhrzeit</label><input type="time" name="due_time" value="${t.due_time?.slice(0, 5) || ''}"></div></div>
     <div class="chips" id="dq"><button type="button" class="chip" data-d="0">Heute</button><button type="button" class="chip" data-d="1">Morgen</button><button type="button" class="chip" data-d="7">In 1 Woche</button><button type="button" class="chip" data-d="">Kein Datum</button></div>
