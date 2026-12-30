@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='26';
+const VERSION='27';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -171,10 +171,10 @@ async function boot() {
   }
   tabs.hidden = false;
   tabs.querySelector('[data-tab="todos"]').onclick = (e) => { e.preventDefault(); location.hash = ls('todoMode') === 'shared' ? '#todos' : '#plan'; };
-  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', pack: 'luggage', clean: 'clean', inv: 'box' }[a.dataset.tab], 22));
+  for (const a of tabs.querySelectorAll('a')) a.insertAdjacentHTML('afterbegin', icon({ home: 'home', shop: 'cart', todos: 'todo', pack: 'luggage', clean: 'clean', save: 'piggy' }[a.dataset.tab], 22));
   // Desktop-Seitenleiste: Marke oben, Lebensplanung + Einstellungen unten (am Handy ausgeblendet)
   tabs.insertAdjacentHTML('afterbegin', `<a class="side-brand" href="#home" aria-label="Schlieplich">${wordmark()}</a>`);
-  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
+  tabs.insertAdjacentHTML('beforeend', `<a class="side-only" href="#inv" data-tab="inv">${icon('box', 23)}Inventar</a><a class="side-only" href="leben/" data-tab="leben">${icon('route', 23)}Lebensplanung</a>
     <a class="side-only side-me" href="#more" data-tab="more"><span class="avatar" style="background:${esc(S.d.meM.color)}">${esc(S.d.meM.name.slice(0, 1).toUpperCase())}</span>${esc(S.d.meM.name)}<small>Einstellungen</small></a>`);
   addEventListener('hashchange', route);
   // Live-Sync: Änderungen von der anderen Person sofort übernehmen
@@ -198,7 +198,7 @@ function route() {
   for (const a of tabs.querySelectorAll('a')) a.classList.toggle('active', a.dataset.tab === (view === 'plan' ? 'todos' : view));
   app.dataset.view = view;
     if (view !== 'clean' || sub !== 'room') S.clean = S.clean && view === 'clean' ? S.clean : null;
-  ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), plan: () => renderPlanner(arg, arg2), inv: () => renderInv(arg), pack: () => renderPack(arg), more: renderMore }[view] || renderHome)();
+  ({ home: renderHome, shop: renderShop, todos: renderTodos, clean: () => renderClean(arg, arg2), plan: () => renderPlanner(arg, arg2), inv: () => renderInv(arg), pack: () => renderPack(arg), save: renderSave, more: renderMore }[view] || renderHome)();
   animate(full);
   loadPhotos();
   if (full) { scrollTo(0, 0); app.scrollTo(0, 0); }
@@ -379,6 +379,7 @@ function renderHome() {
       ${nav('#todos', 'todo', 'To-Dos', 'Termine, Wohnung, Reisen …', 'coral')}
       ${nav('#inv', 'box', 'Inventar', placesN ? `${placesN} Orte · ${itemsN} Dinge` : 'Wo ist was?', 'sky')}
       ${nav('#clean', 'clean', 'Putzen', cleanMeta(), 'mint')}
+      ${nav('#save', 'piggy', 'Sparen', saveMeta(), 'mint')}
       ${nav('#pack', 'luggage', 'Packen', packMeta(), 'coral')}
       ${nav('leben/', 'route', 'Lebensplanung', lifeMeta(), 'violet')}
     </div></div></div>`;
@@ -1678,6 +1679,122 @@ async function loadPhotos() {
 // ------------------------------------------------------------
 // Dialog-Helfer
 // ------------------------------------------------------------
+// ------------------------------------------------------------
+// Sparen: Ziele mit Fortschrittsring, Spar-Einträge (Betrag, Datum, Foto)
+// ------------------------------------------------------------
+const euro = (n) => (+n || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: (+n || 0) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const parseEuro = (s) => { const v = parseFloat(String(s).replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(v) ? Math.round(v * 100) / 100 : NaN; };
+const goalSum = (g) => S.d.saveEntries.filter((e) => e.goal_id === g.id).reduce((s, e) => s + +e.amount, 0);
+const dayLabel = (d) => { const t = TODAY(), y = isoDay(addDays(new Date(), -1)); return d === t ? 'heute' : d === y ? 'gestern' : new Date(d + 'T00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }); };
+function ring(pct, size, stroke, color, inner = '', cls = '') {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct));
+  return `<div class="ring ${cls}" style="width:${size}px;height:${size}px"><svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--surface)" stroke-width="${stroke}"/>
+    <circle class="rg" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${c}" stroke-dashoffset="${c}" data-off="${c * (1 - p)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg><div class="ring-in">${inner}</div></div>`;
+}
+function animRings() { requestAnimationFrame(() => requestAnimationFrame(() => app.querySelectorAll('.rg[data-off]').forEach((c) => { c.style.strokeDashoffset = c.dataset.off; }))); }
+const GOAL_COLORS = ['var(--violet)', 'var(--coral)', 'var(--mint)', 'var(--sky)', 'var(--amber, #f5a524)'];
+function saveMeta() {
+  const g = S.d.saveGoals.filter((x) => !x.archived);
+  if (!g.length) return 'Ziel setzen und kleine Ersparnisse sammeln';
+  const x = g.find((y) => y.id === ls('saveGoal')) || g[0];
+  return `${x.emoji || '🎯'} ${x.title}: ${euro(goalSum(x))} von ${euro(x.target)}`;
+}
+
+function renderSave() {
+  const d = S.d, goals = d.saveGoals.filter((g) => !g.archived);
+  if (!goals.length) {
+    app.innerHTML = `<h1>Sparen</h1>
+      <div class="empty" style="padding-top:30px">${ring(0.12, 160, 14, 'var(--violet)', '<span style="font-size:46px">🎯</span>')}
+      <p style="max-width:300px;margin:18px auto 0">Setzt euch ein Ziel, z. B. einen neuen Staubsauger. Jedes Mal, wenn ihr euch etwas teilt statt doppelt zu kaufen, tragt ihr den gesparten Betrag ein, und der Kreis füllt sich.</p>
+      <button id="newgoal" style="margin-top:18px">${icon('plus', 17)} Erstes Ziel anlegen</button></div>`;
+    $('#newgoal').onclick = () => editGoal(null);
+    animRings(); return;
+  }
+  let cur = goals.find((g) => g.id === ls('saveGoal')) || goals[0];
+  const ci = goals.indexOf(cur), col = GOAL_COLORS[ci % GOAL_COLORS.length];
+  const sum = goalSum(cur), pct = sum / cur.target, done = sum >= cur.target;
+  const ents = d.saveEntries.filter((e) => e.goal_id === cur.id).sort((a, b) => b.day.localeCompare(a.day) || (b.created_at || '').localeCompare(a.created_at || ''));
+  const last = ents[0];
+  app.innerHTML = `
+    <div class="row spread"><h1>Sparen</h1><button class="secondary" id="newgoal" style="padding:9px 14px">${icon('plus', 17)} Ziel</button></div>
+    <div class="hero-ring" style="--gc:${col}">
+      ${ring(pct, 236, 20, col, `<span class="hr-em">${esc(cur.emoji || '🎯')}</span><b class="hr-sum">${euro(sum)}</b><small>von ${euro(cur.target)}</small>`, done ? 'done' : '')}
+      <button class="hr-title" id="editgoal">${esc(cur.title)} ${icon('edit', 14)}</button>
+      <div class="muted small">${done ? '🎉 Geschafft!' : `${Math.round(pct * 100)} % · noch ${euro(cur.target - sum)}`}</div>
+    </div>
+    ${goals.length > 1 ? `<div class="goalrow">${goals.map((g, i) => { const s_ = goalSum(g);
+      return `<button class="gchip ${g.id === cur.id ? 'sel' : ''}" data-g="${g.id}">${ring(s_ / g.target, 54, 6, GOAL_COLORS[i % GOAL_COLORS.length], `<span>${esc(g.emoji || '🎯')}</span>`)}<small>${esc(g.title)}</small></button>`; }).join('')}</div>` : ''}
+    <button class="block savebtn" id="saved">${icon('piggy', 19)} Gespart!</button>
+    ${ents.length ? `<details class="savelog"><summary><span class="grow">${ents.length} ${ents.length === 1 ? 'Eintrag' : 'Einträge'} · zuletzt <b>+${euro(last.amount)}</b> ${dayLabel(last.day)}</span>${icon('chev', 16)}</summary>
+      <div class="card list">${ents.map((e) => `<div class="task sv" data-e="${e.id}">${e.photo_path ? `<span class="thumb" data-photo="${esc(e.photo_path)}"></span>` : ''}<div class="grow"><div class="t">${esc(e.note || 'Gespart')}</div><div class="meta">${dayLabel(e.day)}${e.created_by ? ` · ${esc(nameOf(e.created_by))}` : ''}</div></div><b class="amt">+${euro(e.amount)}</b></div>`).join('')}</div></details>`
+      : `<p class="muted small" style="text-align:center;margin-top:12px">Noch nichts eingetragen. Tippt auf „Gespart!“, wenn ihr euch etwas teilt.</p>`}`;
+  $('#newgoal').onclick = () => editGoal(null);
+  $('#editgoal').onclick = () => editGoal(cur);
+  $('#saved').onclick = () => addSaving(cur);
+  for (const b of app.querySelectorAll('[data-g]')) b.onclick = () => { ls('saveGoal', b.dataset.g); rerender(); };
+  for (const r of app.querySelectorAll('[data-e]')) r.onclick = () => addSaving(cur, d.saveEntries.find((e) => e.id === r.dataset.e));
+  $('.savelog')?.addEventListener('toggle', () => loadPhotos());
+  animRings();
+}
+
+function editGoal(g) {
+  dialog(`
+    <h2>${g ? 'Ziel bearbeiten' : 'Neues Sparziel'}</h2>
+    <div class="row"><div style="width:74px"><label>Emoji</label><input name="emoji" class="emojiin" value="${esc(g?.emoji || '')}" placeholder="🎯" maxlength="8"></div>
+      <div class="grow"><label>Wofür?</label><input name="title" required value="${esc(g?.title || '')}" placeholder="z. B. Neuer Staubsauger"></div></div>
+    <label>Wie viel?</label><input name="target" required inputmode="decimal" value="${g ? String(+g.target).replace('.', ',') : ''}" placeholder="z. B. 250">
+    ${g ? `<label class="chkline"><input type="checkbox" name="arch" ${g.archived ? 'checked' : ''}> Ziel abschließen und ausblenden</label>` : ''}
+    <div class="row" style="margin-top:18px">${g ? '<button type="button" class="danger" data-del>Löschen</button>' : ''}<span class="grow"></span><button value="ok">Speichern</button></div>`,
+  async (f) => {
+    const target = parseEuro(f.target.value); if (!(target > 0)) throw new Error('Bitte einen Betrag eingeben, z. B. 250');
+    const row = { title: f.title.value.trim(), emoji: f.emoji.value.trim() || null, target };
+    if (g) await api.update('save_goals', g.id, { ...row, archived: !!f.arch?.checked });
+    else { const [n] = await api.insert('save_goals', [{ ...row, archived: false, sort: S.d.saveGoals.length }]); ls('saveGoal', n.id); }
+  },
+  g ? async () => { const n = S.d.saveEntries.filter((e) => e.goal_id === g.id).length; if (n && !confirm(`„${g.title}“ mit ${n} Einträgen löschen?`)) throw new Error('Abgebrochen'); await api.remove('save_goals', g.id); } : null);
+}
+
+function addSaving(goal, e) {
+  const d = S.d, goals = d.saveGoals.filter((g) => !g.archived || g.id === e?.goal_id);
+  const notes = [...new Set(d.saveEntries.map((x) => x.note).filter(Boolean))].slice(0, 20);
+  let photo = null;
+  dialog(`
+    <h2>${e ? 'Eintrag' : 'Gespart! 💛'}</h2>
+    <label>Betrag</label><input name="amount" required inputmode="decimal" class="bigamt" value="${e ? String(+e.amount).replace('.', ',') : ''}" placeholder="0,00 €" ${e ? '' : 'autofocus'}>
+    <div class="chips">${['2', '3,50', '5', '10'].map((v) => `<button type="button" class="chip" data-amt="${v}">${v} €</button>`).join('')}</div>
+    <label>Wofür?</label><input name="note" list="svnotes" value="${esc(e?.note || '')}" placeholder="z. B. Kaffee geteilt statt zwei">
+    <datalist id="svnotes">${notes.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+    ${goals.length > 1 ? `<label>Für welches Ziel?</label><div class="seg wrap">${goals.map((g) => `<button type="button" data-gl="${g.id}" aria-pressed="${(e?.goal_id || goal.id) === g.id}">${esc(g.emoji || '🎯')} ${esc(g.title)}</button>`).join('')}</div>` : ''}
+    <input type="hidden" name="goal" value="${e?.goal_id || goal.id}">
+    <div class="row"><div class="grow"><label>Datum</label><input type="date" name="day" value="${e?.day || TODAY()}"></div>
+      <div><label>Foto</label><label class="photobtn">${e?.photo_path ? `<span class="thumb big" data-photo="${esc(e.photo_path)}"></span>` : icon('camera2', 20)}<input type="file" name="photo" accept="image/*" hidden></label></div></div>
+    <div class="row" style="margin-top:18px">${e ? '<button type="button" class="danger" data-del>Löschen</button>' : ''}<span class="grow"></span><button value="ok">${e ? 'Speichern' : 'Eintragen'}</button></div>`,
+  async (f) => {
+    const amount = parseEuro(f.amount.value); if (!(amount > 0)) throw new Error('Bitte einen Betrag eingeben');
+    const g = d.saveGoals.find((x) => x.id === f.goal.value) || goal, before = goalSum(g);
+    const row = { amount, note: f.note.value.trim() || null, day: f.day.value || TODAY(), goal_id: g.id };
+    let id = e?.id;
+    if (e) await api.update('save_entries', e.id, row);
+    else { const [n] = await api.insert('save_entries', [row]); id = n.id; S.d.saveEntries.push(n); }
+    if (photo) {
+      const path = await api.uploadPhoto(`sparen/${id}-${Date.now()}.jpg`, await resizeImage(photo, 1400));
+      await api.update('save_entries', id, { photo_path: path });
+      if (e?.photo_path) api.removePhoto(e.photo_path).catch(() => {});
+    }
+    ls('saveGoal', g.id);
+    if (!e) { const after = before + amount; setTimeout(() => toast(after >= g.target && before < g.target ? `🎉 Ziel „${g.title}“ erreicht!` : `+${euro(amount)} für ${g.emoji || ''} ${g.title}`), 300); }
+  },
+  e ? async () => { await api.remove('save_entries', e.id); if (e.photo_path) api.removePhoto(e.photo_path).catch(() => {}); } : null,
+  (f) => {
+    for (const b of f.querySelectorAll('[data-amt]')) b.onclick = () => { f.amount.value = b.dataset.amt; };
+    for (const b of f.querySelectorAll('[data-gl]')) b.onclick = () => { f.goal.value = b.dataset.gl; f.querySelectorAll('[data-gl]').forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    f.photo.onchange = () => { photo = f.photo.files[0] || null; if (photo) $('.photobtn', f).innerHTML = `<span class="thumb big" style="background-image:url('${URL.createObjectURL(photo)}')"></span>`; };
+    if (e?.photo_path) setTimeout(() => { const el = $('.photobtn .thumb', f); api.photoUrls([e.photo_path]).then((u) => { if (u[e.photo_path] && el) el.style.backgroundImage = `url("${u[e.photo_path]}")`; }).catch(() => {}); }, 0);
+  });
+}
+
 // ------------------------------------------------------------
 // Packen: Bibliothek A–Z, Packlisten (gemeinsam / privat), Vorlagen
 // ------------------------------------------------------------
