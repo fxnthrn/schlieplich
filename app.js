@@ -4,7 +4,7 @@ import { PACK_ICON, PACK_ORDER, PACK_EMOJI, PACK_CAT_EMOJI } from './pack-catalo
 import { CONFIG } from './config.js';
 
 const app = document.getElementById('app');
-const VERSION='32';
+const VERSION='33';
 // Persönliche Farben: frisch, pastellig, aber gut sichtbar
 const SWATCHES = ['#257de0', '#f47230', '#7c9cff', '#b69cff', '#ff8fab', '#ff7a6b', '#ffb37a', '#f2c14e', '#9ccc65', '#5fcf9e', '#4fb3a9', '#6cc4f0'];
 // Farbschemata der App
@@ -389,7 +389,7 @@ function openAreas() {
 // ------------------------------------------------------------
 function renderShop() {
   const d = S.d;
-  const open = d.shop.filter((i) => !i.checked);
+  const open = d.shop.filter((i) => !i.checked).sort(bySort);
   const done = d.shop.filter((i) => i.checked).sort((a, b) => (b.checked_at || '').localeCompare(a.checked_at || ''));
   const openNames = new Set(open.map((i) => i.name.toLowerCase()));
   const missingStaples = d.staples.filter((s) => !openNames.has(s.name.toLowerCase()));
@@ -450,6 +450,7 @@ function renderShop() {
   };
   if ($('#staples')) $('#staples').onclick = () => addItems(missingStaples.map(({ name, qty, category }) => ({ name, qty, category })), true);
   for (const b of app.querySelectorAll('[data-quick]')) b.onclick = () => addItems([{ name: b.dataset.quick }]);
+  app.querySelectorAll('.dgrid .card.list').forEach((c) => longPress(c, (ids) => saveSort('shop_items', S.d.shop, ids)));
   for (const row of app.querySelectorAll('.task.shop')) {
     row.onclick = (e) => {
       const item = d.shop.find((i) => i.id === row.dataset.id);
@@ -559,10 +560,10 @@ function renderTodos() {
   const done = d.todos.filter((t) => t.done && match(t)).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
   // Event-Listen (z. B. „Silvesterparty“) stehen ganz oben, bis alles erledigt ist
   const evNames = [...new Set(open.filter((t) => t.list_title).map((t) => t.list_title))];
-  const events = evNames.map((n) => { const all = d.todos.filter((t) => t.list_title === n && match(t)), op = open.filter((t) => t.list_title === n);
+  const events = evNames.map((n) => { const all = d.todos.filter((t) => t.list_title === n && match(t)), op = open.filter((t) => t.list_title === n).sort(bySort);
     return { n, op, done: all.filter((t) => t.done).length, total: all.length, due: op.map((t) => t.due_date).filter(Boolean).sort()[0] }; })
     .sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
-  const rest = open.filter((t) => !t.list_title);
+  const rest = open.filter((t) => !t.list_title).sort(bySort);
   const byDate = [
     ['Überfällig', rest.filter((t) => t.due_date && t.due_date < today)],
     ['Heute', rest.filter((t) => t.due_date === today)],
@@ -598,6 +599,7 @@ function renderTodos() {
   bindModeSwitch();
   $('#new').onclick = () => editTodo(null);
   $('#evt').onclick = () => eventList();
+  app.querySelectorAll('.card.list').forEach((c) => { if (!c.closest('details')) longPress(c, (ids) => saveSort('todos', S.d.todos, ids)); });
   for (const b of app.querySelectorAll('[data-evadd]')) b.onclick = () => eventList(b.dataset.evadd, b.dataset.evdue);
   $('#quick').onsubmit = (e) => {
     e.preventDefault();
@@ -867,6 +869,62 @@ async function togglePItem(it, row) {
   if (done) toast(it.bucket === 'urgent' ? 'Geschafft! Eins weniger, das drückt 💪' : 'Erledigt', { label: 'Rückgängig', fn: () => togglePItem(it) });
 }
 // Ziehen zum Sortieren (Griff rechts)
+// Lange drücken: Kachel löst sich und lässt sich nach oben/unten schieben (Touch und Maus)
+const bySort = (a, b) => (a.sort ?? 1e12) - (b.sort ?? 1e12);
+function longPress(container, onDrop) {
+  if (!container) return;
+  const rowsOf = () => [...container.querySelectorAll(':scope > .task')];
+  for (const row of rowsOf()) {
+    row.classList.add('lp');
+    let timer = null, sx = 0, sy = 0, active = false, st = null, scr = null;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    const lift = (y) => {
+      timer = null; const rs = rowsOf(); if (rs.length < 2) return;
+      active = true; const from = rs.indexOf(row);
+      st = { rs, from, to: from, rects: rs.map((r) => r.getBoundingClientRect()), y0: y, y };
+      row.classList.add('lifted'); container.classList.add('sorting'); navigator.vibrate?.(12);
+      scr = setInterval(() => { // am Rand automatisch weiterscrollen
+        const sc = app.scrollHeight > app.clientHeight ? app : document.scrollingElement, H = innerHeight, edge = 90;
+        const v = st.y < edge ? -8 : st.y > H - edge - 70 ? 8 : 0;
+        if (v) { sc.scrollTop += v; st.y0 -= v; move(st.y); }
+      }, 16);
+    };
+    const move = (y) => {
+      st.y = y; const { rs, from, rects } = st, h = rects[from].height, dy = y - st.y0, mid = rects[from].top + h / 2 + dy;
+      row.style.transform = `translateY(${dy}px) scale(1.02)`;
+      st.to = rects.filter((r, i) => i !== from && r.top + r.height / 2 < mid).length;
+      rs.forEach((r, i) => { if (i === from) return; const s_ = from < st.to && i > from && i <= st.to ? -h : from > st.to && i < from && i >= st.to ? h : 0; r.style.transform = s_ ? `translateY(${s_}px)` : ''; });
+    };
+    const end = () => {
+      cancel(); clearInterval(scr); if (!active) return; active = false;
+      const { rs, from, to } = st; rs.forEach((r) => (r.style.transform = ''));
+      row.classList.remove('lifted'); container.classList.remove('sorting');
+      row.dataset.noclick = '1'; setTimeout(() => delete row.dataset.noclick, 400);
+      if (to !== from) { const ids = rs.map((r) => r.dataset.id); const [m] = ids.splice(from, 1); ids.splice(to, 0, m); onDrop(ids); }
+    };
+    row.addEventListener('touchstart', (e) => { if (e.touches.length > 1) return cancel(); sx = e.touches[0].clientX; sy = e.touches[0].clientY; timer = setTimeout(() => lift(sy), 380); }, { passive: true });
+    row.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (active) { e.preventDefault(); move(t.clientY); } else if (timer && Math.hypot(t.clientX - sx, t.clientY - sy) > 8) cancel(); }, { passive: false });
+    row.addEventListener('touchend', end); row.addEventListener('touchcancel', end);
+    row.addEventListener('contextmenu', (e) => e.preventDefault());
+    row.addEventListener('mousedown', (e) => {
+      if (e.button || e.target.closest('input,textarea,select')) return; sx = e.clientX; sy = e.clientY; timer = setTimeout(() => lift(sy), 380);
+      const mm = (ev) => { if (active) move(ev.clientY); else if (timer && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) cancel(); };
+      const mu = () => { end(); removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); };
+      addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+    });
+    row.addEventListener('click', (e) => { if (row.dataset.noclick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  }
+}
+// Neue Reihenfolge speichern: vorhandene Sortwerte werden neu verteilt (bleibt stabil gegenüber anderen Gruppen)
+async function saveSort(table, list, ids) {
+  const items = ids.map((id) => list.find((x) => String(x.id) === id)).filter(Boolean);
+  let vals = items.map((i) => i.sort).filter((v) => v != null).sort((a, b) => a - b);
+  if (vals.length !== items.length || new Set(vals).size !== vals.length) vals = items.map((_, i) => i);
+  const ch = []; items.forEach((it, i) => { if (it.sort !== vals[i]) { it.sort = vals[i]; ch.push(it); } });
+  rerender();
+  await guard(() => Promise.all(ch.map((it) => api.update(table, it.id, { sort: it.sort }))));
+}
+
 function dragSort(container, onDrop) {
   for (const h of container.querySelectorAll('.handle')) {
     h.onpointerdown = (e) => {
@@ -946,7 +1004,7 @@ function renderBucket(k) {
     ${done.length ? `<details><summary>${icon('chev', 16)} Erledigt · ${done.length}</summary><div class="card list">${done.slice(0, 30).map((it) => pRow(it)).join('')}</div></details>` : ''}`;
   bindModeSwitch(); bindPRows();
   $('#preorder').onclick = () => { S.preorder = !S.preorder; rerender(); };
-  if (drag && $('#plist')) dragSort($('#plist'), saveOrder);
+  if (drag && $('#plist')) dragSort($('#plist'), saveOrder); else longPress($('#plist'), saveOrder);
   if ($('#pick')) $('#pick').onclick = () => {
     const rows = [...app.querySelectorAll('#plist .prow')];
     rows.forEach((r) => r.classList.remove('picked'));
@@ -999,7 +1057,7 @@ function renderLists(id) {
   if (!cur) return;
   $('#editlist').onclick = () => editList(cur);
   $('#preorder').onclick = () => { S.preorder = !S.preorder; rerender(); };
-  if (drag && $('#plist')) dragSort($('#plist'), saveOrder);
+  if (drag && $('#plist')) dragSort($('#plist'), saveOrder); else longPress($('#plist'), saveOrder);
   bindAddBox((titles) => titles.map((title, i) => ({ title, list_id: cur.id, sort: nextSort(items) + i })));
 }
 function editList(l) {
@@ -1157,6 +1215,7 @@ function renderCleanRoom(roomId) {
       </div>
       <button class="block" id="save" style="margin-top:10px" ${c.checked.size ? '' : 'disabled'}>${icon('check', 18)} Fertig – speichern</button>
     </div>`;
+  app.querySelectorAll('.card.list').forEach((c) => { if (c.querySelector('.ctask')) longPress(c, (ids) => saveSort('tasks', S.d.tasks, ids)); });
   app.querySelectorAll('.ctask').forEach((el) => {
     const toggle = () => { const id = +el.dataset.id; c.checked.has(id) ? c.checked.delete(id) : c.checked.add(id); rerender(); };
     el.onclick = toggle;

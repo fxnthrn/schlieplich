@@ -776,3 +776,9 @@ dialog .row > input[type="date"] { min-width: 0; width: 0; }
   .savebar { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 8px); margin: 0 auto; max-width: 576px; }
   #app:has(.savebar) { padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 170px); }
 }
+
+/* Lange drücken & verschieben */
+.task.lp { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.card.list.sorting > .task { transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.card.list.sorting { overflow: visible; }
+.task.lifted { position: relative; z-index: 30; transition: none !important; background: var(--surface-2, var(--surface)); border-radius: 16px; box-shadow: 0 16px 34px -12px rgba(0,0,0,.45), 0 0 0 1px var(--line); }
